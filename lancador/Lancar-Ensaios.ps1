@@ -43,15 +43,21 @@ foreach ($j in $jsons) {
   if ($pac.app -ne "ensaios-campo-trincheira") { Log "ERRO arquivo não é do app Ensaios de Campo: $($j.Name)"; $comErro[$j.Name] = $true; continue }
   foreach ($e in $pac.ensaios) {
     if ($jaLancados.ContainsKey($e.id)) { Log "Já lançado antes, pulando: $($e.tipo) R$($e.registro) ($($e.rua))"; continue }
-    # o mesmo ensaio pode vir em mais de um arquivo da mesma rodada (reenvio): lança só a primeira cópia
-    if ($naFila.ContainsKey($e.id)) { Log "Repetido em outro arquivo desta rodada, pulando: $($e.tipo) R$($e.registro) ($($e.rua))"; continue }
+    # o mesmo ensaio pode vir em mais de um arquivo da mesma rodada (reenvio): vale o envio mais novo
+    # (os arquivos estão em ordem de nome = ordem de envio, então o último que chega é o mais novo)
+    if ($naFila.ContainsKey($e.id)) {
+      $e | Add-Member -NotePropertyName arquivo -NotePropertyValue $j.Name -Force
+      $ensaios[$naFila[$e.id]] = $e
+      Log "Reenviado em outro arquivo desta rodada, usando o envio mais novo ($($j.Name)): $($e.tipo) R$($e.registro) ($($e.rua))"
+      continue
+    }
     $k = ChaveReg $e
     if ($k -and $regUsado.ContainsKey($k)) {
       Log "ERRO registro repetido: $($e.tipo) R$($e.registro) ($($e.rua)) de $($j.Name) - esse número já foi $($regUsado[$k]). Troque o número no app e envie de novo."
       $comErro[$j.Name] = $true; continue
     }
     if ($k) { $regUsado[$k] = "usado em $($j.Name), nesta mesma rodada" }
-    $naFila[$e.id] = $true
+    $naFila[$e.id] = $ensaios.Count   # posição dele na lista
     $e | Add-Member -NotePropertyName arquivo -NotePropertyValue $j.Name -Force
     # nomes antigos do app (um nome por fornecedor) -> material = tipo + procedência
     $antigo = @{ "Moledo Extrabel" = @("Moledo", "Extrabel Minérios"); "BGS Cotragon" = @("BGS", "Pedreira Cotragon"); "Brita 4A" = @("Bica Corrida", "Mineração Barigui") }
@@ -160,6 +166,7 @@ function ExcelFichas() {
 $tocadas = @{}   # ficha (arquivo de destino) -> aba do Resumo que ela mostra
 function AbaDoEnsaio($wb, $serie) {
   if (-not $serie) { return $null }
+  foreach ($s in $wb.Worksheets) { if ($s.Name -like "*-S$serie-*") { return $s.Name } }
   foreach ($s in $wb.Worksheets) { if ($s.Name -eq $serie) { return $s.Name } }
   foreach ($s in $wb.Worksheets) { if ($s.Name -eq "SÉRIE $serie" -or $s.Name -like "SÉRIE $serie-*") { return $s.Name } }
   foreach ($s in $wb.Worksheets) { if ($s.Name -like "*-R$serie-*") { return $s.Name } }
@@ -194,6 +201,14 @@ function ResumoNaFicha($wbF, $wsRes) {
   # em cada aba de ensaio: "← RESUMO" logo depois da área de impressão, na linha 1
   foreach ($s in $wbF.Worksheets) {
     if ($s.Name -eq "RESUMO" -or $s.Name -like "MODELO*") { continue }
+    # já tem? deixa só o primeiro (antes cada atualização punha mais um ao lado)
+    $tem = $null
+    foreach ($c in @($s.Range($s.Cells(1, 1), $s.Cells(1, [math]::Max(60, $s.UsedRange.Column + $s.UsedRange.Columns.Count))).Cells)) {
+      if ("$($c.Value2)" -eq "← RESUMO") {
+        if ($tem) { try { $c.Hyperlinks.Delete() } catch {}; $c.ClearContents() | Out-Null } else { $tem = $c }
+      }
+    }
+    if ($tem) { continue }
     $col = 0
     $pa = "$($s.PageSetup.PrintArea)"
     if ($pa) { try { $a = $s.Range(($pa -split '[,;]')[0]); $col = $a.Column + $a.Columns.Count } catch {} }
@@ -445,6 +460,37 @@ function FechaFichas() {
 }
 
 function DataOA($iso) { return ([datetime]::ParseExact($iso, "yyyy-MM-dd", $null)).ToOADate() }
+# nome da aba do ensaio: TIPO-SÉRIE-MATERIAL-DATA-RUA (pedido do Takashi, 04/12), no máximo 31 caracteres (corta a rua)
+function RuaCurta($r) {
+  $t = ("$r" -replace '^\s*(RUA|AVENIDA|AV|R)\b\.?\s*:?\s*', '').Trim().ToUpper()
+  $p = @($t -split '\s+' | Where-Object { $_ -and @("DE", "DA", "DO", "DAS", "DOS", "E") -notcontains $_ })
+  if ($p.Count -eq 0) { return "" }
+  $titulos = @("MARECHAL", "MAL.", "BARÃO", "DR.", "DOUTOR", "PROF.", "PROFESSOR", "GENERAL", "CEL.", "CORONEL", "PADRE", "SANTA", "SANTO", "SÃO", "LINHA", "TRINCHEIRA", "ESTAÇÃO", "ACESSO", "ACESSOS")
+  if ($p.Count -gt 1 -and $titulos -contains $p[0]) { return "$($p[0]) $($p[1])" }
+  return $p[0]
+}
+function NomeEnsaio($tipo, $serie, $material, $data, $rua, $suf = "") {
+  $d = ""
+  if ($data -is [datetime]) { $d = $data.ToString("yyMMdd") }
+  elseif ($data -is [double]) { $d = [datetime]::FromOADate($data).ToString("yyMMdd") }
+  elseif ("$data" -match '^\d{4}-\d{2}-\d{2}') { $d = ([datetime]::ParseExact("$data".Substring(0, 10), "yyyy-MM-dd", $null)).ToString("yyMMdd") }
+  elseif ("$data".Trim() -match '^(\d{1,2})/(\d{1,2})/(\d{2,4})') { try { $a = [int]$matches[3]; if ($a -lt 100) { $a += 2000 }; $d = (New-Object DateTime $a, ([int]$matches[2]), ([int]$matches[1])).ToString("yyMMdd") } catch {} }
+  $partes = @("$tipo", "S$("$serie".Trim())", "$material".ToUpper().Trim(), $d) | Where-Object { $_ }
+  $ini = ($partes -join '-') -replace '[\\/\?\*\[\]:]', ' '
+  $r = (RuaCurta $rua) -replace '[\\/\?\*\[\]:]', ' '
+  $max = 31 - $suf.Length
+  $n = if ($r) { "$ini-$r" } else { $ini }
+  if ($n.Length -gt $max) { $n = $n.Substring(0, $max) }
+  return ($n.Trim().TrimEnd('-') + $suf)
+}
+# a série já tem aba nesta planilha? (nome novo "-S52-", só o número, ou os nomes antigos)
+function SerieJaTem($wb, $serie) {
+  $serie = "$serie".Trim()
+  foreach ($s in $wb.Worksheets) {
+    if ($s.Name -eq $serie -or $s.Name -like "*-S$serie-*" -or $s.Name -like "SÉRIE $serie-*" -or $s.Name -like "*-R$serie-*") { return $s.Name }
+  }
+  return $null
+}
 function DataBR($iso) { return ([datetime]::ParseExact($iso, "yyyy-MM-dd", $null)).ToString("dd/MM/yyyy") }
 function Rua($e) { return "Rua: " + $e.rua }
 function NomeAba($wb, $nome) {
@@ -507,8 +553,10 @@ try {
         if ($furos.Count -gt 8) { throw "a ficha tem 8 linhas e o ensaio tem $($furos.Count) furos" }
         $wb = Abrir (Destino $orig)
         # aba = número da série, igual ao Registro do Resumo (série 52 -> aba "52"; furos 52.1, 52.2... nas linhas 10-17)
-        $nome = NomeAba $wb ("$($e.registro)".Trim())
-        if (-not $nome) { throw "a planilha de densidade já tem a aba '$("$($e.registro)".Trim())' (série repetida ou lançada à mão?)" }
+        $ja = SerieJaTem $wb $e.registro
+        if ($ja) { throw "a planilha de densidade já tem a série $("$($e.registro)".Trim()) (aba '$ja'; série repetida ou lançada à mão?)" }
+        $nome = NomeAba $wb (NomeEnsaio "INSITU" $e.registro $e.material $e.data $e.rua)
+        if (-not $nome) { throw "a planilha de densidade já tem uma aba com esse nome" }
         $modelo = AbaModelo $wb
         $ws = CopiaAba $wb $modelo
         $ws.Name = $nome
@@ -591,8 +639,10 @@ try {
         foreach ($lado in "LE","EIXO","LD") { if (@($e.leituras.$lado).Count -gt 16) { throw "a ficha tem 16 linhas e o lado $lado tem mais leituras" } }
         $wb = Abrir (Destino $orig)
         # aba = número da série, igual ao Registro da aba Viga. Benk do Resumo
-        $nome = NomeAba $wb ("$($e.registro)".Trim())
-        if (-not $nome) { throw "a planilha da viga já tem a aba '$("$($e.registro)".Trim())' (série repetida ou lançada à mão?)" }
+        $ja = SerieJaTem $wb $e.registro
+        if ($ja) { throw "a planilha da viga já tem a série $("$($e.registro)".Trim()) (aba '$ja'; série repetida ou lançada à mão?)" }
+        $nome = NomeAba $wb (NomeEnsaio "VIGA" $e.registro $e.material $e.data $e.rua)
+        if (-not $nome) { throw "a planilha da viga já tem uma aba com esse nome" }
         $modelo = AbaModelo $wb
         $ws = CopiaAba $wb $modelo
         $ws.Name = $nome
@@ -670,8 +720,10 @@ try {
         $orig = $cfg.fichaConcreto
         if (-not $orig) { throw "ficha de concreto não configurada (config.json, fichaConcreto)" }
         $wb = Abrir (Destino $orig)
-        $nome = NomeAba $wb ("SÉRIE $($e.registro)-$("$($e.elemento)".ToUpper())")
-        if (-not $nome) { throw "a ficha já tem uma aba com esse nome (série lançada à mão?)" }
+        $ja = SerieJaTem $wb $e.registro
+        if ($ja) { throw "a planilha de concreto já tem a série $("$($e.registro)".Trim()) (aba '$ja'; série repetida ou lançada à mão?)" }
+        $nome = NomeAba $wb (NomeEnsaio "CONC" $e.registro $(if ($e.fck) { "FCK$($e.fck)" } else { "" }) $e.data $(if ($e.rua) { $e.rua } else { $e.local }))
+        if (-not $nome) { throw "a planilha de concreto já tem uma aba com esse nome" }
         $modelo = AbaModelo $wb
         $ws = CopiaAba $wb $modelo
         $ws.Name = $nome
@@ -746,8 +798,10 @@ try {
         if ($bands.Count -gt 5) { throw "a ficha tem 5 linhas e o ensaio tem $($bands.Count) bandejas" }
         $wb = Abrir (Destino $orig)
         $pref = if ($e.emulsao -eq "RR-1C") { "RR1C" } else { "EAI" }
-        $nome = NomeAba $wb ("$pref-R$($e.registro)-$("$($e.camada)".ToUpper().Replace(' - ', ' '))-$("$($e.rua)".ToUpper())")
-        if (-not $nome) { throw "a ficha já tem uma aba com esse nome (ensaio lançado à mão?)" }
+        $ja = SerieJaTem $wb $e.registro
+        if ($ja) { throw "a planilha $pref já tem a série $("$($e.registro)".Trim()) (aba '$ja'; série repetida ou lançada à mão?)" }
+        $nome = NomeAba $wb (NomeEnsaio $pref $e.registro ("$($e.camada)".Replace(' - ', ' ')) $e.data $e.rua)
+        if (-not $nome) { throw "a planilha $pref já tem uma aba com esse nome" }
         $modelo = AbaModelo $wb
         $ws = CopiaAba $wb $modelo
         $ws.Name = $nome
@@ -820,8 +874,10 @@ try {
         else {
           $wb = Abrir (Destino $orig)
           # aba = número da série, igual ao Registro da aba CBUQ Gl Betume do Resumo
-          $nome = NomeAba $wb ("$($e.registro)".Trim())
-          if (-not $nome) { throw "a planilha de betume já tem a aba '$("$($e.registro)".Trim())' (série repetida ou lançada à mão?)" }
+          $ja = SerieJaTem $wb $e.registro
+          if ($ja) { throw "a planilha de betume já tem a série $("$($e.registro)".Trim()) (aba '$ja'; série repetida ou lançada à mão?)" }
+          $nome = NomeAba $wb (NomeEnsaio "BETUME" $e.registro "CAUQ $($e.faixa)" $e.data $e.rua)
+          if (-not $nome) { throw "a planilha de betume já tem uma aba com esse nome" }
           $modelo = $null
           foreach ($sh in $wb.Worksheets) { if ($sh.Name -eq "MODELO $($e.faixa)") { $modelo = $sh } }
           if (-not $modelo) {
@@ -906,7 +962,9 @@ try {
         if ($null -ne $e.calc.teor) { $wr.Range("X$r").Value2 = [double][math]::Round([double]$e.calc.teor / 100, 4); $wr.Range("X$r").NumberFormatLocal = "0,00%" }
         if ($null -ne $e.proj) { $wr.Range("Y$r").Value2 = [double]([double]$e.proj / 100); $wr.Range("Y$r").NumberFormatLocal = "0,0%" }
   # aba RESUMO das fichas que receberam ensaio (abertas no mesmo Excel do Resumo, para poder copiar a aba)
-  $wbR = $abertos[$destinos[$resumoOrig]]
+  # se nenhum ensaio chegou a abrir o Resumo (todos deram erro), não há aba RESUMO para refazer
+  $wbR = $null
+  if ($resumoOrig -and $destinos.ContainsKey($resumoOrig) -and $abertos.ContainsKey($destinos[$resumoOrig])) { $wbR = $abertos[$destinos[$resumoOrig]] }
   if ($wbR) {
     foreach ($arq in @($tocadas.Keys)) {
       $wbF = $null
