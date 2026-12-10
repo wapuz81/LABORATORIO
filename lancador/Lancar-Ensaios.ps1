@@ -197,6 +197,28 @@ function AbaDoEnsaio($wb, $serie) {
   foreach ($s in $wb.Worksheets) { if ($s.Name -like "*-R$serie-*") { return $s.Name } }
   return $null
 }
+# Link para a aba RESUMO na célula "OBRA" da aba de ensaio (mesma aparência). Tira o "← RESUMO" antigo da linha 1.
+function LinkResumoA1($s) {
+  $ate = [math]::Max(60, $s.UsedRange.Column + $s.UsedRange.Columns.Count)
+  for ($k = 1; $k -le $ate; $k++) {
+    $c = $s.Cells(1, $k)
+    if ("$($c.Value2)" -eq "← RESUMO") { try { $c.Hyperlinks.Delete() } catch {}; try { $c.ClearContents() | Out-Null } catch {} }
+  }
+  $alvo = $null
+  for ($l = 1; $l -le 10 -and -not $alvo; $l++) {
+    for ($k = 1; $k -le 30; $k++) {
+      $t = ("$($s.Cells($l, $k).Value2)" -replace '\s', '').ToUpper()
+      if ($t -eq "OBRA" -or $t -eq "OBRA:") { $alvo = $s.Cells($l, $k).MergeArea.Cells(1, 1); break }
+    }
+  }
+  if (-not $alvo) { Write-Output "AVISO: sem célula OBRA na aba $($s.Name)"; return }
+  try { $alvo.Hyperlinks.Delete() } catch {}
+  $f = $alvo.Font
+  $cor = $f.Color; $sub = $f.Underline; $nome = $f.Name; $tam = $f.Size; $neg = $f.Bold; $ita = $f.Italic
+  $null = $s.Hyperlinks.Add($alvo, "", "RESUMO!A1", "Clique em OBRA para voltar para o resumo")
+  $f = $alvo.Font
+  $f.Color = $cor; $f.Underline = $sub; $f.Name = $nome; $f.Size = $tam; $f.Bold = $neg; $f.Italic = $ita
+}
 function ResumoNaFicha($wbF, $wsRes) {
   $app = $wbF.Application
   $app.DisplayAlerts = $false
@@ -223,26 +245,10 @@ function ResumoNaFicha($wbF, $wsRes) {
     $aba = AbaDoEnsaio $wbF (($t -split '[.,]')[0].Trim())
     if ($aba) { $null = $r.Hyperlinks.Add($r.Cells($l, 1), "", "'$aba'!A1", "Abrir a aba $aba"); $n++ }
   }
-  # em cada aba de ensaio: "← RESUMO" logo depois da área de impressão, na linha 1
+  # em cada aba de ensaio: a célula "OBRA" vira link para a aba RESUMO (pedido do Takashi, 10/12)
   foreach ($s in $wbF.Worksheets) {
     if ($s.Name -eq "RESUMO" -or $s.Name -like "MODELO*") { continue }
-    # já tem? deixa só o primeiro (antes cada atualização punha mais um ao lado)
-    $tem = $null
-    foreach ($c in @($s.Range($s.Cells(1, 1), $s.Cells(1, [math]::Max(60, $s.UsedRange.Column + $s.UsedRange.Columns.Count))).Cells)) {
-      if ("$($c.Value2)" -eq "← RESUMO") {
-        if ($tem) { try { $c.Hyperlinks.Delete() } catch {}; $c.ClearContents() | Out-Null } else { $tem = $c }
-      }
-    }
-    if ($tem) { continue }
-    $col = 0
-    $pa = "$($s.PageSetup.PrintArea)"
-    if ($pa) { try { $a = $s.Range(($pa -split '[,;]')[0]); $col = $a.Column + $a.Columns.Count } catch {} }
-    if (-not $col) { $col = $s.UsedRange.Column + $s.UsedRange.Columns.Count }
-    $c = $s.Cells(1, $col)
-    if ($null -eq $c.Value2 -or "$($c.Value2)" -eq "← RESUMO") {
-      $c.Value2 = "← RESUMO"
-      $null = $s.Hyperlinks.Add($c, "", "RESUMO!A1", "Voltar para o resumo")
-    }
+    LinkResumoA1 $s
   }
   $r.Activate()
   $null = $r.Range("A1").Select()
