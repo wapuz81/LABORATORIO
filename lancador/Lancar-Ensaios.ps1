@@ -71,6 +71,31 @@ foreach ($j in $jsons) {
   }
 }
 $modo = if ($cfg.modo) { $cfg.modo.ToLower() } else { "teste" }
+# Resumo do mês: o nome começa com aamm do mês atual (ex.: "2612 - Resumo Ensaios Trincheira.xlsx").
+# Quando vira o mês, o Resumo do mês anterior ganha uma cópia em PLANILHAS\ANTIGO ("aammdd - 2612 - ... (fechamento do mes)")
+# e é renomeado para o mês novo (2612 -> 2701), com todos os ensaios. Se estiver aberto, tenta de novo na próxima rodada.
+function ResumoDoMes($cfgResumo, [bool]$renomear) {
+  if (-not $cfgResumo) { return $cfgResumo }
+  $pasta = Split-Path $cfgResumo
+  $base = (Split-Path $cfgResumo -Leaf) -replace '^\d{4} - ', ''
+  $mes = (Get-Date).ToString("yyMM")
+  $atual = Join-Path $pasta ($mes + " - " + $base)
+  if (Test-Path -LiteralPath $atual) { return $atual }
+  if (-not (Test-Path -LiteralPath $pasta)) { return $cfgResumo }
+  $velho = Get-ChildItem -LiteralPath $pasta -File | Where-Object { $_.Name -match '^\d{4} - ' -and ($_.Name -replace '^\d{4} - ', '') -eq $base -and $_.Name.Substring(0, 4) -lt $mes } | Sort-Object Name | Select-Object -Last 1
+  if (-not $velho) { return $cfgResumo }
+  if (-not $renomear) { return $velho.FullName }
+  try {
+    $f = [IO.File]::Open($velho.FullName, 'Open', 'ReadWrite', 'None'); $f.Close()
+    $antigo = Join-Path $pasta "ANTIGO"
+    if (-not (Test-Path $antigo)) { New-Item -ItemType Directory $antigo | Out-Null }
+    $copia = Join-Path $antigo ((Get-Date).ToString("yyMMdd") + " - " + $velho.BaseName + " (fechamento do mes)" + $velho.Extension)
+    Copy-Item -LiteralPath $velho.FullName $copia -Force
+    Rename-Item -LiteralPath $velho.FullName (Split-Path $atual -Leaf)
+    return $atual
+  } catch { return $velho.FullName }
+}
+$cfg.resumo = ResumoDoMes $cfg.resumo ($modo -eq "gravar")
 $raiz = Split-Path $Config -Parent
 function MoveUnico($arq, $pasta) {
   if (-not (Test-Path $pasta)) { New-Item -ItemType Directory $pasta | Out-Null }

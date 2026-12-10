@@ -6,11 +6,37 @@ param([string]$Pasta = $PSScriptRoot, [switch]$SemAviso)   # -SemAviso: escreve 
 $ErrorActionPreference = "Stop"
 function Aviso($txt, $icone = 64) { if ($SemAviso) { Write-Output "AVISO[$icone]: $txt"; return }; try { (New-Object -ComObject WScript.Shell).Popup($txt, 0, "Lançador de ensaios de campo", $icone + 4096) | Out-Null } catch {} }
 
+# Resumo do mês: o nome começa com aamm do mês atual (ex.: "2612 - Resumo Ensaios Trincheira.xlsx").
+# Quando vira o mês, o Resumo do mês anterior ganha uma cópia em PLANILHAS\ANTIGO ("aammdd - 2612 - ... (fechamento do mes)")
+# e é renomeado para o mês novo (2612 -> 2701), com todos os ensaios. Se estiver aberto, tenta de novo na próxima rodada.
+function ResumoDoMes($cfgResumo, [bool]$renomear) {
+  if (-not $cfgResumo) { return $cfgResumo }
+  $pasta = Split-Path $cfgResumo
+  $base = (Split-Path $cfgResumo -Leaf) -replace '^\d{4} - ', ''
+  $mes = (Get-Date).ToString("yyMM")
+  $atual = Join-Path $pasta ($mes + " - " + $base)
+  if (Test-Path -LiteralPath $atual) { return $atual }
+  if (-not (Test-Path -LiteralPath $pasta)) { return $cfgResumo }
+  $velho = Get-ChildItem -LiteralPath $pasta -File | Where-Object { $_.Name -match '^\d{4} - ' -and ($_.Name -replace '^\d{4} - ', '') -eq $base -and $_.Name.Substring(0, 4) -lt $mes } | Sort-Object Name | Select-Object -Last 1
+  if (-not $velho) { return $cfgResumo }
+  if (-not $renomear) { return $velho.FullName }
+  try {
+    $f = [IO.File]::Open($velho.FullName, 'Open', 'ReadWrite', 'None'); $f.Close()
+    $antigo = Join-Path $pasta "ANTIGO"
+    if (-not (Test-Path $antigo)) { New-Item -ItemType Directory $antigo | Out-Null }
+    $copia = Join-Path $antigo ((Get-Date).ToString("yyMMdd") + " - " + $velho.BaseName + " (fechamento do mes)" + $velho.Extension)
+    Copy-Item -LiteralPath $velho.FullName $copia -Force
+    Rename-Item -LiteralPath $velho.FullName (Split-Path $atual -Leaf)
+    return $atual
+  } catch { return $velho.FullName }
+}
+
 $mutex = New-Object System.Threading.Mutex($false, "LancadorEnsaiosCampo")
 if (-not $mutex.WaitOne(0)) { exit }
 try {
   $cfg = Get-Content (Join-Path $Pasta "config.json") -Raw -Encoding UTF8 | ConvertFrom-Json
   if ("$($cfg.modo)".ToLower() -ne "gravar") { exit }
+  try { $cfg.resumo = ResumoDoMes $cfg.resumo $true } catch {}
   $entrada = $cfg.pastaEntrada
   if (-not (Test-Path $entrada)) { exit }          # Drive ainda não montou
   $parado = Join-Path $entrada "PARADO - leia.txt"
