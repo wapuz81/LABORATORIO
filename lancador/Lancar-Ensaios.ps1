@@ -567,6 +567,7 @@ function LimpaDados($ws, $linha, $colunas) { foreach ($c in $colunas) { $cel = $
 function MaterialResumo($m) { $x = MapaCfg "materialNoResumo" $m; if ($x) { return $x } else { return $m } }
 
 $lancados = @()
+$enviarMes = New-Object System.Collections.ArrayList   # abas novas para a pasta do mês (002.3 - LABORATORIO)
 $resumoOrig = $cfg.resumo
 $wbRes = $null
 
@@ -591,6 +592,7 @@ try {
         $modelo = AbaModelo $wb
         $ws = CopiaAba $wb $modelo
         $ws.Name = $nome
+        [void]$enviarMes.Add(@{ arq = (Destino $orig); aba = $nome })
         $ws.Range("A10:J17").ClearContents() | Out-Null
         $ws.Range("Q10:Q17").ClearContents() | Out-Null
         Escreve $ws "I2" (NumOuTexto "$($e.registro)")
@@ -677,6 +679,7 @@ try {
         $modelo = AbaModelo $wb
         $ws = CopiaAba $wb $modelo
         $ws.Name = $nome
+        [void]$enviarMes.Add(@{ arq = (Destino $orig); aba = $nome })
         foreach ($faixa in "A12:D27","F12:I27","K12:N27") { $ws.Range($faixa).ClearContents() | Out-Null }
         # repõe fórmulas de deflexão que tenham sido digitadas como número na ficha modelo
         for ($l = 12; $l -le 27; $l++) {
@@ -758,6 +761,7 @@ try {
         $modelo = AbaModelo $wb
         $ws = CopiaAba $wb $modelo
         $ws.Name = $nome
+        [void]$enviarMes.Add(@{ arq = (Destino $orig); aba = $nome })
         $ws.Range("B12:I26").ClearContents() | Out-Null
         $ws.Range("K12:Q26").ClearContents() | Out-Null
         for ($l = 12; $l -le 26; $l++) { $ws.Range("J$l").Formula = "=IF(OR(F$l=`"`",I$l=`"`"),`"`",MOD(I$l-F$l,1))" }
@@ -836,6 +840,7 @@ try {
         $modelo = AbaModelo $wb
         $ws = CopiaAba $wb $modelo
         $ws.Name = $nome
+        [void]$enviarMes.Add(@{ arq = (Destino $orig); aba = $nome })
         $ws.Range("A11:G15").ClearContents() | Out-Null
         $ws.Range("I11:I15").ClearContents() | Out-Null
         # a aba modelo pode não ter as fórmulas em todas as linhas: repõe H e J nas 5
@@ -917,6 +922,8 @@ try {
           }
           $ws = CopiaAba $wb $modelo
           $ws.Name = $nome
+          [void]$enviarMes.Add(@{ arq = (Destino $orig); aba = $nome })
+        [void]$enviarMes.Add(@{ arq = (Destino $orig); aba = $nome })
           try {
           # células mescladas (A8:B8, E8:F8...): limpar a mescla inteira
           foreach ($c in @("A8","C8","E8","A9","C9","E9")) { $ws.Range($c).MergeArea.ClearContents() | Out-Null }
@@ -1008,6 +1015,16 @@ try {
       catch { Log "   aviso: não consegui atualizar a aba RESUMO de '$(Split-Path $arq -Leaf)' ($($_.Exception.Message))" }
       finally { if ($wbF) { try { $wbF.Close($false) } catch {} } }
     }
+  }
+  # cópia das planilhas de ensaio (só as abas do mês) e do Resumo do mês na pasta do mês em "002.3 - LABORATORIO" (config "pastaLaboratorio")
+  if ($enviarMes.Count -and $cfg.pastaLaboratorio) {
+    try {
+      if ($modo -eq "gravar") { $baseMes = $cfg.pastaLaboratorio; $regMes = Join-Path $raiz "LOGS\envios-pasta-mes.csv" }
+      else { $baseMes = Join-Path $pastaTeste "002.3 - LABORATORIO"; New-Item -ItemType Directory $baseMes -Force | Out-Null; $regMes = Join-Path $pastaTeste "envios-pasta-mes.csv" }
+      # carregado num escopo separado (o script tem parâmetros próprios)
+      & { . (Join-Path $raiz "Enviar-OneDrive.ps1"); OD-Envia $xl $wbR $baseMes @($enviarMes) $regMes { param($m) Log $m } }
+    }
+    catch { Log "   aviso: não consegui enviar para a pasta do mês ($($_.Exception.Message))" }
   }
         $txtAba = if ($nome) { "aba '$nome' + " } else { "" }
         Log "OK  $rot -> $($txtAba)linha $r no Resumo (CBUQ Gl Betume)$avisoFicha"
