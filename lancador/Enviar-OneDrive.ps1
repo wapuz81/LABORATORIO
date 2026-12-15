@@ -107,24 +107,24 @@ function OD-Ficha($xl, $arq, $base, $mes, $reg) {
 }
 
 # chamado pelo lançador: $abas = lista de @{ arq = caminho da ficha; aba = nome da aba } (abas novas)
-function OD-Envia($xl, $wbR, $base, $abas, $regArq, [scriptblock]$log) {
-  if (-not $base -or -not (Test-Path -LiteralPath $base)) { & $log "   aviso: pasta do laboratório não encontrada ($base): nada enviado para a pasta do mês"; return }
+function OD-Envia($xl, $wbR, $base, $abas, $regArq, [scriptblock]$avisa) {
+  if (-not $base -or -not (Test-Path -LiteralPath $base)) { & $avisa "   aviso: pasta do laboratório não encontrada ($base): nada enviado para a pasta do mês"; return }
   $reg = OD-LeRegistro $regArq
   $pares = @{}; $meses = @{}
   foreach ($a in @($abas)) {
     $mes = OD-MesDaAba $a.aba
-    if (-not $mes) { & $log "   aviso: aba '$($a.aba)' sem data no nome: não enviada para a pasta do mês"; continue }
+    if (-not $mes) { & $avisa "   aviso: aba '$($a.aba)' sem data no nome: não enviada para a pasta do mês"; continue }
     $pares["$mes|$($a.arq)"] = 1; $meses[$mes] = 1
   }
   foreach ($p in ($pares.Keys | Sort-Object)) {
     $mes, $arq = $p -split '\|', 2
-    try { $k = OD-Ficha $xl $arq $base $mes $reg; & $log "   pasta do mês $($mes): $(Split-Path $arq -Leaf) ($k aba(s) de ensaio)" }
-    catch { & $log "   aviso: não consegui enviar '$(Split-Path $arq -Leaf)' para a pasta do mês $mes ($($_.Exception.Message))" }
+    try { $k = OD-Ficha $xl $arq $base $mes $reg; & $avisa "   pasta do mês $($mes): $(Split-Path $arq -Leaf) ($k aba(s) de ensaio)" }
+    catch { & $avisa "   aviso: não consegui enviar '$(Split-Path $arq -Leaf)' para a pasta do mês $mes ($($_.Exception.Message))" }
   }
   if ($wbR) {
     foreach ($mes in ($meses.Keys | Sort-Object)) {
-      try { OD-Resumo $xl $wbR $base $mes $reg; & $log "   pasta do mês $($mes): Resumo" }
-      catch { & $log "   aviso: não consegui enviar o Resumo $mes para a pasta do mês ($($_.Exception.Message))" }
+      try { OD-Resumo $xl $wbR $base $mes $reg; & $avisa "   pasta do mês $($mes): Resumo" }
+      catch { & $avisa "   aviso: não consegui enviar o Resumo $mes para a pasta do mês ($($_.Exception.Message))" }
     }
   }
   OD-GravaRegistro $regArq $reg
