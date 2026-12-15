@@ -155,7 +155,7 @@ const TAB_ADM = {
 const LOCAIS = ["Trincheira Norte","Trincheira Sul","Estação São Pedro"];
 const DOSAGEM = [["dmax","Diâm. máx. agregado (mm)"],["aditivo","Tipo de aditivo"],["dCimento","Cimento (kg)"],["dAreia","Areia (kg)"],
   ["dPedra0","Pedra 0 (kg)"],["dPedra1","Pedra 1 (kg)"],["dAgua","Água (kg)"],["dAditivo","Aditivo (kg)"]];
-const TRACOS_V = 2; // aumentar quando os traços padrão ganharem dados novos
+const TRACOS_V = 3; // aumentar quando os traços padrão ganharem dados novos
 const MATS_V = 3;
 const ANT_MAT={"Moledo Extrabel":["Moledo","Extrabel Minérios"],"BGS Cotragon":["BGS","Pedreira Cotragon"],"Brita 4A":["Bica Corrida","Mineração Barigui"]}; // 2: material = só o tipo; a procedência escolhe o projeto
 const RUAS_V = 4; // aumentar quando a lista de ruas padrão ganhar ruas
@@ -181,9 +181,9 @@ const PADRAO = {
   ],
   empreiteiras:["VDL"],
   tracos:[
-    {nome:"Cotragon fck 35 (estrutural)",concreteira:"Cotragon",fck:35,cimento:"CP V ARI",slump:12,tolSlump:2,dmax:"",aditivo:"",dCimento:"",dAreia:"",dPedra0:"",dPedra1:"",dAgua:"",dAditivo:""},
-    {nome:"Cotragon fck 30 (estacas hélice)",concreteira:"Cotragon",fck:30,cimento:"CP II F-40",slump:22,tolSlump:3,dmax:"",aditivo:"",dCimento:"",dAreia:"",dPedra0:"",dPedra1:"",dAgua:"",dAditivo:""},
-    {nome:"Cotragon fck 30 (vigas/lajes)",concreteira:"Cotragon",fck:30,cimento:"CPV-ARI",slump:12,tolSlump:2,dmax:"12",aditivo:"PLASTIFICANTE-RD250",dCimento:"322",dAreia:"339/509",dPedra0:"201",dPedra1:"805",dAgua:"(190L) 119,75",dAditivo:"3.220"},
+    {nome:"Cotragon fck 35 (estrutural)",concreteira:"Cotragon",fck:35,pega:4,fimPega:8,cimento:"CP V ARI",slump:12,tolSlump:2,dmax:"",aditivo:"",dCimento:"",dAreia:"",dPedra0:"",dPedra1:"",dAgua:"",dAditivo:""},
+    {nome:"Cotragon fck 30 (estacas hélice)",concreteira:"Cotragon",fck:30,pega:6,fimPega:12,cimento:"CP II F-40",slump:22,tolSlump:3,dmax:"",aditivo:"",dCimento:"",dAreia:"",dPedra0:"",dPedra1:"",dAgua:"",dAditivo:""},
+    {nome:"Cotragon fck 30 (vigas/lajes)",concreteira:"Cotragon",fck:30,pega:4,fimPega:8,cimento:"CPV-ARI",slump:12,tolSlump:2,dmax:"12",aditivo:"PLASTIFICANTE-RD250",dCimento:"322",dAreia:"339/509",dPedra0:"201",dPedra1:"805",dAgua:"(190L) 119,75",dAditivo:"3.220"},
     {nome:"Ricamix fck 35",concreteira:"Ricamix",fck:35,cimento:"CP II F-40",slump:12,tolSlump:2,dmax:"",aditivo:"",dCimento:"",dAreia:"",dPedra0:"",dPedra1:"",dAgua:"",dAditivo:""}
   ],
   cfg:{areiaCone:1765, densAreia:1338, kViga:2, li:500, areaBandeja:0.085, projEAI:1.2, projRR:1.0, tolTaxa:0.2, projB:4.6, projC:5.0, tolBetume:0.3, usinaCBUQ:"USINA MORRO REDONDO", cimProj:4, cimMin:3, cimMax:4, areaCim:"", laboratorista:""}
@@ -191,7 +191,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "46 (23/11)";
+const VERSAO_APP = "47 (15/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -220,7 +220,8 @@ function carregar(){
   }
   // traços salvos antes de existir a dosagem recebem os campos (e os valores do padrão, se tiverem o mesmo nome)
   if((d.cad.cfg.tracosV||1)<TRACOS_V){
-    d.cad.tracos.forEach(t=>{const p=PADRAO.tracos.find(x=>x.nome===t.nome)||{};DOSAGEM.forEach(([k])=>{if(t[k]==null||t[k]==="")t[k]=p[k]||"";});});
+    d.cad.tracos.forEach(t=>{const p=PADRAO.tracos.find(x=>x.nome===t.nome)||{};DOSAGEM.forEach(([k])=>{if(t[k]==null||t[k]==="")t[k]=p[k]||"";});
+      ["pega","fimPega"].forEach(k=>{if(t[k]==null||t[k]==="")t[k]=p[k]!=null?p[k]:"";});});
     d.cad.cfg.tracosV=TRACOS_V;
   }
   // sincronização v2 (19/11): a base passa a ser o conteúdo; quem já estava igual à planilha fica "sem alteração"
@@ -486,7 +487,7 @@ function situacao(e){
   } else if(e.tipo==="concreto"){
     const c=calcConc(e);
     if(!ok(num(e.slump))) return {cls:"neutral",t:"sem slump"};
-    return c.slumpOk===false?{cls:"bad",t:"slump fora"}:c.fckOk===false?{cls:"bad",t:"fck abaixo da OAE"}:c.acOk===false?{cls:"warn",t:"a/c acima da OAE"}:c.tempoOk===false?{cls:"warn",t:"tempo > 2h30"}:{cls:"ok",t:"slump ok"};
+    return c.slumpOk===false?{cls:"bad",t:"slump fora"}:c.fckOk===false?{cls:"bad",t:"fck abaixo da OAE"}:c.acOk===false?{cls:"warn",t:"a/c acima da OAE"}:c.tempoOk===false?{cls:"warn",t:"tempo > "+fmtMin(c.lim)}:{cls:"ok",t:"slump ok"};
   } else if(e.tipo==="taxa"){
     const cs=(e.bandejas||[]).map(b=>calcBandeja(e,b)).filter(c=>ok(c.taxa));
     if(!cs.length) return {cls:"neutral",t:"sem leitura"};
@@ -830,13 +831,16 @@ function regraOAE(e){
   return null;}
 // último número do campo (ex.: água "(190L) 169,58" → 169,58)
 function ultNum(v){const m=String(v==null?"":v).match(/-?\d+(?:[.,]\d+)?/g);return m?num(m[m.length-1]):NaN;}
+// limite Dosagem → término = início de pega da carta-traço (h); sem carta, 2h30
+function limTempo(e){const t=DB.cad.tracos.find(x=>x.nome===e.traco)||{},h=num(t.pega);return ok(h)&&h>0?Math.round(h*60):150;}
+function fmtMin(m){return Math.floor(m/60)+"h"+String(m%60).padStart(2,"0");}
 function calcConc(e){
   let s=num(e.slump),esp=num(e.slumpEsp),tol=num(e.tolSlump);
   const r=regraOAE(e);
   if(r&&r.slump){esp=(r.slump[0]+r.slump[1])/2;tol=(r.slump[1]-r.slump[0])/2;}
   const t0=minutos(e.hDosagem),t1=minutos(e.hTermino);let tempo=t1-t0;if(ok(tempo)&&tempo<0)tempo+=1440;
   const cim=ultNum(e.dCimento),ag=ultNum(e.dAgua),ac=ok(cim)&&ok(ag)&&cim>0?Math.round(ag/cim*1000)/1000:NaN,fck=num(e.fck);
-  return {slumpOk:ok(s)&&ok(esp)&&ok(tol)?(s>=esp-tol-1e-9&&s<=esp+tol+1e-9):null,tempo,tempoOk:ok(tempo)?tempo<=150:null,
+  return {slumpOk:ok(s)&&ok(esp)&&ok(tol)?(s>=esp-tol-1e-9&&s<=esp+tol+1e-9):null,tempo,lim:limTempo(e),tempoOk:ok(tempo)?tempo<=limTempo(e):null,
     regra:r,ac,acOk:r&&ok(ac)?ac<=r.ac+1e-9:null,cim,consOk:r&&ok(cim)?cim>r.cons:null,fckOk:r&&ok(fck)?fck>=r.fck:null};
 }
 function agora(){const d=new Date();return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");}
@@ -916,12 +920,12 @@ function atualizarConc(e){
   const pa=$("#c_dAgua");if(pa)pa.placeholder=previsaoAgua(e);
   const c=calcConc(e);
   const sChip=c.slumpOk==null?'<span class="chip neutral">–</span>':`<span class="chip ${c.slumpOk?"ok":"bad"}">${c.slumpOk?"OK":"FORA"}</span>`;
-  const tChip=c.tempoOk==null?'<span class="chip neutral">–</span>':`<span class="chip ${c.tempoOk?"ok":"warn"}">${c.tempoOk?"OK":"> 2h30"}</span>`;
+  const tChip=c.tempoOk==null?'<span class="chip neutral">–</span>':`<span class="chip ${c.tempoOk?"ok":"warn"}">${c.tempoOk?"OK":"> "+fmtMin(c.lim)}</span>`;
   const r=c.regra,esp=r&&r.slump?null:num(e.slumpEsp),tol=num(e.tolSlump);
   const chip=(v,okT,badT)=>v==null?'<span class="chip neutral">–</span>':`<span class="chip ${v?"ok":"bad"}">${v?okT:badT}</span>`;
   $("#concCalc").innerHTML=`<div>Slump aceito<b>${r&&r.slump?r.slump[0]+" a "+r.slump[1]+" cm (OAE)":ok(esp)&&ok(tol)?fmt(esp-tol,0)+" a "+fmt(esp+tol,0)+" cm":"–"}</b></div>
     <div>Slump medido<b>${ok(num(e.slump))?fmt(num(e.slump),1)+" cm":"–"} ${sChip}</b></div>
-    <div>Dosagem → término<b>${ok(c.tempo)?Math.floor(c.tempo/60)+"h"+String(c.tempo%60).padStart(2,"0"):"–"} ${tChip}</b></div>
+    <div>Dosagem → término<b>${ok(c.tempo)?Math.floor(c.tempo/60)+"h"+String(c.tempo%60).padStart(2,"0"):"–"} <span style="font-size:12px;font-weight:400">(máx. ${fmtMin(c.lim)}${c.lim!==150?" – início de pega":""})</span> ${tChip}</b></div>
     <div>a/c<b>${ok(c.ac)?fmt(c.ac,2):"–"}${r?` <span style="font-size:12px;font-weight:400">(máx. ${fmt(r.ac,2)})</span>`:""} ${chip(c.acOk,"OK","ACIMA")}</b></div>
     ${r?`<div>Consumo de cimento<b>${ok(c.cim)?fmt(c.cim,0)+" kg/m³":"–"} <span style="font-size:12px;font-weight:400">(&gt; ${r.cons})</span> ${chip(c.consOk,"OK","VERIF.")}</b></div>
     <div>fck do traço<b>${ok(num(e.fck))?fmt(num(e.fck),0)+" MPa":"–"} <span style="font-size:12px;font-weight:400">(mín. ${r.fck})</span> ${chip(c.fckOk,"OK","ABAIXO")}</b></div>
@@ -1330,7 +1334,8 @@ function aplicarParametros(P){
   const DOS={dmax:"Diâm. máx. agregado (mm)",aditivo:"Aditivo",dCimento:"Dosagem cimento (kg)",dAreia:"Dosagem areia (kg)",dPedra0:"Dosagem pedra 0 (kg)",
     dPedra1:"Dosagem pedra 1 (kg)",dAgua:"Dosagem água (kg)",dAditivo:"Dosagem aditivo (kg)"};
   const tr=lin("CONCRETO").filter(r=>tx(r["Nome no app"])).map(r=>{const sl=n(r["Slump (mm)"]),tl=n(r["Tolerância slump (mm)"]);
-    const t={nome:tx(r["Nome no app"]),uso:tx(r.Uso),concreteira:tx(r.Central),fck:nz(r["fck (MPa)"]),cimento:tx(r.Cimento),slump:ok(sl)?sl/10:"",tolSlump:ok(tl)?tl/10:""};
+    const t={nome:tx(r["Nome no app"]),uso:tx(r.Uso),concreteira:tx(r.Central),fck:nz(r["fck (MPa)"]),cimento:tx(r.Cimento),slump:ok(sl)?sl/10:"",tolSlump:ok(tl)?tl/10:"",
+      pega:nz(r["Início de pega (h)"]),fimPega:nz(r["Fim de pega (h)"])};
     Object.keys(DOS).forEach(k=>t[k]=tx(r[DOS[k]]));return t;});
   if(tr.length)cad.tracos=tr;
   lin("TAXAS").forEach(r=>{const l=tx(r.Ligante).toUpperCase(),v=n(r["Taxa projeto (L/m²)"]),t=n(r["Tolerância (±)"]);
