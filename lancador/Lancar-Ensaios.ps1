@@ -36,12 +36,24 @@ $naFila = @{}
 function ChaveReg($e) { $r = "$($e.registro)".Trim(); if (-not $r) { return $null }; return "$($e.tipo)|$r".ToLower() }
 $regUsado = @{}
 foreach ($l in $jaLancados.Values) { $k = ChaveReg $l; if ($k -and -not $regUsado.ContainsKey($k)) { $regUsado[$k] = "lançado em $($l.lancado) ($($l.arquivo))" } }
+# ---------- rompimentos do concreto (16/12) ----------
+# o app manda r7a/r7b (7 dias) e r28a/r28b (28 dias) em "rompimentos"; o lançador grava só essas células:
+# Resumo aba Concreto M/N (7 d) e Q/R (28 d) na linha da série; ficha CONCRETO na aba da série AD10/AD11 (7 d) e AF10/AF11 (28 d)
+$ROMP = [ordered]@{ r7a = @("M", "AD10"); r7b = @("N", "AD11"); r28a = @("Q", "AF10"); r28b = @("R", "AF11") }
+function TemRomp($e) { $r = $e.rompimentos; if (-not $r) { return $false }; foreach ($k in $ROMP.Keys) { if ($null -ne $r.$k -and "$($r.$k)" -ne "") { return $true } }; return $false }
+$rompFila = [ordered]@{}
+# o que o lançador já gravou de rompimento (para saber se a célula foi digitada à mão depois)
+$registroRomp = Join-Path $entrada "rompimentos-lancados.csv"
+$rompGravados = @{}
+if (Test-Path $registroRomp) { Import-Csv $registroRomp -Encoding UTF8 | ForEach-Object { $rompGravados[$_.id] = $_ } }
 $comErro = @{}      # arquivos .json com problema (ilegível, de outro app ou com algum ensaio que deu erro)
 foreach ($j in $jsons) {
   try { $pac = Get-Content -Raw -Encoding UTF8 $j.FullName | ConvertFrom-Json }
   catch { Log "ERRO arquivo ilegível (não é um .json válido): $($j.Name)"; $comErro[$j.Name] = $true; continue }
   if ($pac.app -ne "ensaios-campo-trincheira") { Log "ERRO arquivo não é do app Ensaios de Campo: $($j.Name)"; $comErro[$j.Name] = $true; continue }
   foreach ($e in $pac.ensaios) {
+    # rompimentos 7/28 dias (concreto): chegam depois do envio, no mesmo ensaio; vale o envio mais novo
+    if ($e.tipo -eq "concreto" -and (TemRomp $e)) { $e | Add-Member -NotePropertyName arquivoRomp -NotePropertyValue $j.Name -Force; $rompFila[$e.id] = $e }
     if ($jaLancados.ContainsKey($e.id)) { Log "Já lançado antes, pulando: $($e.tipo) R$($e.registro) ($($e.rua))"; continue }
     # o mesmo ensaio pode vir em mais de um arquivo da mesma rodada (reenvio): vale o envio mais novo
     # (os arquivos estão em ordem de nome = ordem de envio, então o último que chega é o mais novo)
@@ -116,7 +128,7 @@ function GravaLog($pasta) {
   if (-not (Test-Path $pasta)) { New-Item -ItemType Directory $pasta -Force | Out-Null }
   $log | Set-Content -Encoding UTF8 (Join-Path $pasta "$carimbo - log lancador.txt")
 }
-if (-not $ensaios) {
+if (-not $ensaios -and -not $rompFila.Count) {
   Log "Nenhum ensaio novo para lançar nesses arquivos."
   GuardaEntrada
   if ($modo -eq "gravar") { GravaLog (Join-Path $raiz "LOGS") }
@@ -186,6 +198,14 @@ function ExcelFichas() {
   }
   return $script:xf
 }
+function Abrir($caminho) {
+  if (-not $abertos.ContainsKey($caminho)) {
+    $app = if ($caminho -eq $destinos[$resumoOrig]) { $xl } else { ExcelFichas }
+    $abertos[$caminho] = $app.Workbooks.Open($caminho)
+  }
+  return $abertos[$caminho]
+}
+$M = [System.Reflection.Missing]::Value
 
 # ---------- aba RESUMO de cada ficha: cópia da aba do Resumo (só valores), com link do Registro para a aba do ensaio ----------
 $tocadas = @{}   # ficha (arquivo de destino) -> aba do Resumo que ela mostra
@@ -204,6 +224,7 @@ function LinkResumoA1($s) {
     $c = $s.Cells(1, $k)
     if ("$($c.Value2)" -eq "← RESUMO") { try { $c.Hyperlinks.Delete() } catch {}; try { $c.ClearContents() | Out-Null } catch {} }
   }
+  foreach ($h in @($s.Hyperlinks)) { try { if ($h.Range.Row -eq 1 -and $h.Range.Column -eq 1 -and $h.SubAddress -eq "RESUMO!A1") { $h.Delete() } } catch {} }
   $alvo = $null
   for ($l = 1; $l -le 10 -and -not $alvo; $l++) {
     for ($k = 1; $k -le 30; $k++) {
@@ -211,7 +232,7 @@ function LinkResumoA1($s) {
       if ($t -eq "OBRA" -or $t -eq "OBRA:") { $alvo = $s.Cells($l, $k).MergeArea.Cells(1, 1); break }
     }
   }
-  if (-not $alvo) { Write-Output "AVISO: sem célula OBRA na aba $($s.Name)"; return }
+  if (-not $alvo) { Write-Host "AVISO: sem célula OBRA na aba $($s.Name)"; return }
   try { $alvo.Hyperlinks.Delete() } catch {}
   $f = $alvo.Font
   $cor = $f.Color; $sub = $f.Underline; $nome = $f.Name; $tam = $f.Size; $neg = $f.Bold; $ita = $f.Italic
@@ -245,7 +266,7 @@ function ResumoNaFicha($wbF, $wsRes) {
     $aba = AbaDoEnsaio $wbF (($t -split '[.,]')[0].Trim())
     if ($aba) { $null = $r.Hyperlinks.Add($r.Cells($l, 1), "", "'$aba'!A1", "Abrir a aba $aba"); $n++ }
   }
-  # em cada aba de ensaio: a célula "OBRA" vira link para a aba RESUMO (pedido do Takashi, 10/12)
+  # em cada aba de ensaio: link para a aba RESUMO na célula A1 (pedido do Takashi, 10/12)
   foreach ($s in $wbF.Worksheets) {
     if ($s.Name -eq "RESUMO" -or $s.Name -like "MODELO*") { continue }
     LinkResumoA1 $s
@@ -254,14 +275,6 @@ function ResumoNaFicha($wbF, $wsRes) {
   $null = $r.Range("A1").Select()
   return $n
 }
-function Abrir($caminho) {
-  if (-not $abertos.ContainsKey($caminho)) {
-    $app = if ($caminho -eq $destinos[$resumoOrig]) { $xl } else { ExcelFichas }
-    $abertos[$caminho] = $app.Workbooks.Open($caminho)
-  }
-  return $abertos[$caminho]
-}
-$M = [System.Reflection.Missing]::Value
 # copia a aba modelo para o fim da pasta; se o Excel recusar, ativa a pasta e tenta de novo
 # aba que serve de modelo: a "MODELO" (ficha preparada); se não existir, a última aba
 function AbaModelo($wb) {
@@ -491,6 +504,14 @@ function FechaFichas() {
 }
 
 function DataOA($iso) { return ([datetime]::ParseExact($iso, "yyyy-MM-dd", $null)).ToOADate() }
+function DataBR($iso) { return ([datetime]::ParseExact($iso, "yyyy-MM-dd", $null)).ToString("dd/MM/yyyy") }
+function Rua($e) { return "Rua: " + $e.rua }
+function NomeAba($wb, $nome) {
+  $n = ($nome -replace '[\\/\?\*\[\]:]', ' ').Trim()
+  if ($n.Length -gt 31) { $n = $n.Substring(0, 31) }
+  foreach ($s in $wb.Worksheets) { if ($s.Name -eq $n) { return $null } }
+  return $n
+}
 # nome da aba do ensaio: TIPO-SÉRIE-MATERIAL-DATA-RUA (pedido do Takashi, 04/12), no máximo 31 caracteres (corta a rua)
 function RuaCurta($r) {
   $t = ("$r" -replace '^\s*(RUA|AVENIDA|AV|R)\b\.?\s*:?\s*', '').Trim().ToUpper()
@@ -521,14 +542,6 @@ function SerieJaTem($wb, $serie) {
     if ($s.Name -eq $serie -or $s.Name -like "*-S$serie-*" -or $s.Name -like "SÉRIE $serie-*" -or $s.Name -like "*-R$serie-*") { return $s.Name }
   }
   return $null
-}
-function DataBR($iso) { return ([datetime]::ParseExact($iso, "yyyy-MM-dd", $null)).ToString("dd/MM/yyyy") }
-function Rua($e) { return "Rua: " + $e.rua }
-function NomeAba($wb, $nome) {
-  $n = ($nome -replace '[\\/\?\*\[\]:]', ' ').Trim()
-  if ($n.Length -gt 31) { $n = $n.Substring(0, 31) }
-  foreach ($s in $wb.Worksheets) { if ($s.Name -eq $n) { return $null } }
-  return $n
 }
 function Por($v) { if ($null -eq $v) { return $null } else { return [double]$v } }
 # No PowerShell 5.1 o COM do Excel recusa valores vindos de variável/JSON sem cast explícito
@@ -575,7 +588,6 @@ try {
   foreach ($e in $ensaios) {
     $rot = "$($e.tipo) R$($e.registro) - $(if ($e.rua) { $e.rua } else { $e.local }) - $($e.data)"
     try {
-        $tocadas[(Destino $orig)] = "Mat. Granular"
       if ($e.tipo -eq "densidade") {
         # ===== ficha =====
         # desde 23/11: uma planilha só para todos os materiais (config "fichaDensidade"); "fichasDensidade" por material fica como reserva
@@ -584,6 +596,7 @@ try {
         $furos = @($e.furos | Where-Object { $null -ne $_.antes -or $null -ne $_.umidade })
         if ($furos.Count -gt 8) { throw "a ficha tem 8 linhas e o ensaio tem $($furos.Count) furos" }
         $wb = Abrir (Destino $orig)
+        $tocadas[(Destino $orig)] = "Mat. Granular"
         # aba = número da série, igual ao Registro do Resumo (série 52 -> aba "52"; furos 52.1, 52.2... nas linhas 10-17)
         $ja = SerieJaTem $wb $e.registro
         if ($ja) { throw "a planilha de densidade já tem a série $("$($e.registro)".Trim()) (aba '$ja'; série repetida ou lançada à mão?)" }
@@ -660,7 +673,6 @@ try {
             Log "   aviso: R$($e.registro).$i - material sem umidade ótima na Proj. Exec.; gravei a do campo ($($e.otima)%) na coluna proj."
           }
         }
-        $tocadas[(Destino $orig)] = "Viga. Benk"
         # a ficha mostra a mesma ótima do Resumo
         if ($otProj) { $ws.Range("R2").Value2 = [double]$otProj; $ws.Calculate() }
         Log "OK  $rot -> aba '$nome' + $($furos.Count) linha(s) no Resumo (Mat. Granular)"
@@ -671,6 +683,7 @@ try {
         if (-not $orig) { throw "sem ficha de Benkelman configurada (config.json, fichaBenkelman)" }
         foreach ($lado in "LE","EIXO","LD") { if (@($e.leituras.$lado).Count -gt 16) { throw "a ficha tem 16 linhas e o lado $lado tem mais leituras" } }
         $wb = Abrir (Destino $orig)
+        $tocadas[(Destino $orig)] = "Viga. Benk"
         # aba = número da série, igual ao Registro da aba Viga. Benk do Resumo
         $ja = SerieJaTem $wb $e.registro
         if ($ja) { throw "a planilha da viga já tem a série $("$($e.registro)".Trim()) (aba '$ja'; série repetida ou lançada à mão?)" }
@@ -743,7 +756,6 @@ try {
           Escreve $wr "F$r" ($e.camada)
           $d = $porEstaca[$est]
           if ($d.ContainsKey("LE")) { $wr.Range("G$r").Value2 = [double]$d["LE"] }
-        $tocadas[(Destino $orig)] = "Concreto"
           if ($d.ContainsKey("EIXO")) { $wr.Range("H$r").Value2 = [double]$d["EIXO"] }
           if ($d.ContainsKey("LD")) { $wr.Range("I$r").Value2 = [double]$d["LD"] }
         }
@@ -754,6 +766,7 @@ try {
         $orig = $cfg.fichaConcreto
         if (-not $orig) { throw "ficha de concreto não configurada (config.json, fichaConcreto)" }
         $wb = Abrir (Destino $orig)
+        $tocadas[(Destino $orig)] = "Concreto"
         $ja = SerieJaTem $wb $e.registro
         if ($ja) { throw "a planilha de concreto já tem a série $("$($e.registro)".Trim()) (aba '$ja'; série repetida ou lançada à mão?)" }
         $nome = NomeAba $wb (NomeEnsaio "CONC" $e.registro $(if ($e.fck) { "FCK$($e.fck)" } else { "" }) $e.data $(if ($e.rua) { $e.rua } else { $e.local }))
@@ -821,7 +834,6 @@ try {
         Escreve $wr "H$r" "10 X 20"
         Escreve $wr "I$r" "Compressão"
         Escreve $wr "J$r" $e.estrutura
-        $tocadas[(Destino $orig)] = $(if ($e.emulsao -eq "RR-1C") { "P. Ligação" } else { "Imprimação" })
         Escreve $wr "K$r" $e.fck
         Log "OK  $rot -> aba '$nome' + linha $r no Resumo (Concreto)"
       }
@@ -832,6 +844,7 @@ try {
         $bands = @($e.bandejas)
         if ($bands.Count -gt 5) { throw "a ficha tem 5 linhas e o ensaio tem $($bands.Count) bandejas" }
         $wb = Abrir (Destino $orig)
+        $tocadas[(Destino $orig)] = $(if ($e.emulsao -eq "RR-1C") { "P. Ligação" } else { "Imprimação" })
         $pref = if ($e.emulsao -eq "RR-1C") { "RR1C" } else { "EAI" }
         $ja = SerieJaTem $wb $e.registro
         if ($ja) { throw "a planilha $pref já tem a série $("$($e.registro)".Trim()) (aba '$ja'; série repetida ou lançada à mão?)" }
@@ -898,7 +911,6 @@ try {
         }
         Log "OK  $rot -> aba '$nome' + $($bands.Count) linha(s) no Resumo ($aba)"
       }
-          $tocadas[(Destino $orig)] = "CBUQ Gl Betume"
       elseif ($e.tipo -eq "betume") {
         # ===== CBUQ teor de betume + granulometria =====
         # ficha "TEOR DE BETUME" (uma por faixa): cabeçalho H2/H3/C3/C4/H4/C5/H5, pesagens na linha 8, retidos na coluna C das linhas 15–27
@@ -909,6 +921,7 @@ try {
         if (-not $orig) { $avisoFicha = "; sem ficha configurada para a faixa '$($e.faixa)' (config.json, fichasBetume): lancei só no Resumo" }
         else {
           $wb = Abrir (Destino $orig)
+          $tocadas[(Destino $orig)] = "CBUQ Gl Betume"
           # aba = número da série, igual ao Registro da aba CBUQ Gl Betume do Resumo
           $ja = SerieJaTem $wb $e.registro
           if ($ja) { throw "a planilha de betume já tem a série $("$($e.registro)".Trim()) (aba '$ja'; série repetida ou lançada à mão?)" }
@@ -999,6 +1012,61 @@ try {
         # teor e projeto como fração (as colunas X e Y são formatadas em %)
         if ($null -ne $e.calc.teor) { $wr.Range("X$r").Value2 = [double][math]::Round([double]$e.calc.teor / 100, 4); $wr.Range("X$r").NumberFormatLocal = "0,00%" }
         if ($null -ne $e.proj) { $wr.Range("Y$r").Value2 = [double]([double]$e.proj / 100); $wr.Range("Y$r").NumberFormatLocal = "0,0%" }
+        $txtAba = if ($nome) { "aba '$nome' + " } else { "" }
+        Log "OK  $rot -> $($txtAba)linha $r no Resumo (CBUQ Gl Betume)$avisoFicha"
+      }
+      else { throw "tipo de ensaio desconhecido: $($e.tipo)" }
+      $lancados += [pscustomobject]@{ id = $e.id; tipo = $e.tipo; registro = $e.registro; rua = $e.rua; data = $e.data; lancado = $agora.ToString("yyyy-MM-dd HH:mm"); modo = $modo; arquivo = $e.arquivo }
+    }
+    catch { Log "ERRO $rot -> $($_.Exception.Message) (linha $($_.InvocationInfo.ScriptLineNumber))"; $comErro[$e.arquivo] = $true }
+    finally { FechaFichas }
+  }
+  $rompNovos = @()
+  foreach ($e in @($rompFila.Values)) {
+    $rot = "rompimento concreto R$($e.registro)"
+    # série nova desta rodada que não foi lançada (erro, registro repetido...): o rompimento espera o próximo envio
+    if (-not $jaLancados.ContainsKey($e.id) -and -not @($lancados | Where-Object { $_.id -eq $e.id }).Count) { continue }
+    try {
+      $rp = $e.rompimentos
+      if (-not $wbRes) { $wbRes = Abrir (Destino $resumoOrig) }
+      $wr = $wbRes.Worksheets.Item("Concreto")
+      $serie = "$($e.registro)".Trim(); $r = $null
+      for ($l = (UltimaLinha $wr 1 6); $l -ge 6; $l--) { if ("$($wr.Range("A$l").Text)".Trim() -eq $serie) { $r = $l; break } }
+      if (-not $r) { throw "a série $serie não está na aba Concreto do Resumo (a moldagem ainda não foi lançada?)" }
+      $orig = $cfg.fichaConcreto; $ws = $null
+      if ($orig) { $wb = Abrir (Destino $orig); $aba = SerieJaTem $wb $serie; if ($aba) { $ws = $wb.Worksheets.Item($aba) } }
+      $ant = $rompGravados[$e.id]
+      $feitos = @(); $avisos = @(); $escritos = @{}
+      foreach ($k in $ROMP.Keys) {
+        if ($null -eq $rp.$k -or "$($rp.$k)" -eq "") { continue }
+        $v = [math]::Round([double]$rp.$k, 2)
+        $cel = $wr.Range("$($ROMP[$k][0])$r"); $at = $cel.Value2
+        $temAt = $null -ne $at -and "$at" -ne ""
+        if ($temAt -and ($at -is [double]) -and [math]::Abs($at - $v) -lt 0.005) { continue }   # já está igual
+        $nosso = if ($ant) { "$($ant.$k)" } else { "" }
+        $foiNosso = $temAt -and ($at -is [double]) -and $nosso -ne "" -and [math]::Abs($at - [double]$nosso) -lt 0.005
+        if ($temAt -and -not $foiNosso) { $avisos += "$k (Resumo $($ROMP[$k][0])$r tem '$at', app manda $v)"; continue }
+        $cel.Value2 = [double]$v
+        if ($ws) { $ws.Range($ROMP[$k][1]).Value2 = [double]$v }
+        $feitos += "$k=$v"; $escritos[$k] = [string]$v
+      }
+      if ($avisos.Count) { Log "   aviso: $rot - não sobrescrevi valor digitado à mão: $($avisos -join '; ')" }
+      if ($feitos.Count) {
+        if ($ws) { $tocadas[(Destino $orig)] = "Concreto"; [void]$enviarMes.Add(@{ arq = (Destino $orig); aba = $aba }) }
+        else { Log "   aviso: $rot - aba da série não encontrada na ficha CONCRETO: gravei só no Resumo" }
+        $ok7 = if ($null -eq $rp.ok7) { "" } elseif ($rp.ok7) { " · 7 d aprovado" } else { " · 7 d REPROVADO" }
+        $ok28 = if ($null -eq $rp.ok28) { "" } elseif ($rp.ok28) { " · 28 d APROVADO" } else { " · 28 d REPROVADO" }
+        Log "OK  $rot -> linha $r do Resumo (Concreto): $($feitos -join ', ')$ok7$ok28"
+      }
+      $g = [ordered]@{ id = $e.id; registro = $serie }
+      foreach ($k in $ROMP.Keys) { $g[$k] = $(if ($escritos.ContainsKey($k)) { $escritos[$k] } elseif ($ant) { $ant.$k } else { "" }) }
+      $g.gravado = $agora.ToString("yyyy-MM-dd HH:mm")
+      if ($feitos.Count) { $rompNovos += [pscustomobject]$g }
+    }
+    catch { Log "ERRO $rot -> $($_.Exception.Message) (linha $($_.InvocationInfo.ScriptLineNumber))"; $comErro[$e.arquivoRomp] = $true }
+    finally { FechaFichas }
+  }
+  foreach ($wb in $abertos.Values) { $wb.Save() }
   # aba RESUMO das fichas que receberam ensaio (abertas no mesmo Excel do Resumo, para poder copiar a aba)
   # se nenhum ensaio chegou a abrir o Resumo (todos deram erro), não há aba RESUMO para refazer
   $wbR = $null
@@ -1026,16 +1094,6 @@ try {
     }
     catch { Log "   aviso: não consegui enviar para a pasta do mês ($($_.Exception.Message))" }
   }
-        $txtAba = if ($nome) { "aba '$nome' + " } else { "" }
-        Log "OK  $rot -> $($txtAba)linha $r no Resumo (CBUQ Gl Betume)$avisoFicha"
-      }
-      else { throw "tipo de ensaio desconhecido: $($e.tipo)" }
-      $lancados += [pscustomobject]@{ id = $e.id; tipo = $e.tipo; registro = $e.registro; rua = $e.rua; data = $e.data; lancado = $agora.ToString("yyyy-MM-dd HH:mm"); modo = $modo; arquivo = $e.arquivo }
-    }
-    catch { Log "ERRO $rot -> $($_.Exception.Message) (linha $($_.InvocationInfo.ScriptLineNumber))"; $comErro[$e.arquivo] = $true }
-    finally { FechaFichas }
-  }
-  foreach ($wb in $abertos.Values) { $wb.Save() }
 }
 finally {
   foreach ($wb in $abertos.Values) { try { $wb.Close($false) } catch {} }
@@ -1049,6 +1107,10 @@ finally {
 if ($modo -eq "gravar" -and $lancados) {
   if (Test-Path $registroLanc) { $lancados | Export-Csv $registroLanc -Append -NoTypeInformation -Encoding UTF8 }
   else { $lancados | Export-Csv $registroLanc -NoTypeInformation -Encoding UTF8 }
+}
+if ($modo -eq "gravar" -and $rompNovos) {
+  if (Test-Path $registroRomp) { $rompNovos | Export-Csv $registroRomp -Append -NoTypeInformation -Encoding UTF8 }
+  else { $rompNovos | Export-Csv $registroRomp -NoTypeInformation -Encoding UTF8 }
 }
 GuardaEntrada
 

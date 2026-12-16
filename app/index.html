@@ -191,7 +191,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "48 (16/12)";
+const VERSAO_APP = "49 (16/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -544,8 +544,12 @@ function situacao(e){
     return ruim?{cls:"bad",t:ruim+" furo(s) verif."}:{cls:"ok",t:cs.length+" furo(s) ok"};
   } else if(e.tipo==="concreto"){
     const c=calcConc(e);
+    const rp=calcRomp(e);
+    if(rp.d28.ok===false)return {cls:"bad",t:"28 d REPROVADO"};
+    if(rp.d28.ok===true)return {cls:"ok",t:"28 d APROVADO"};
+    if(rp.d7.ok===false)return {cls:"bad",t:"7 d REPROVADO · aguardando 28 d"};
     if(!ok(num(e.slump))) return {cls:"neutral",t:"sem slump"};
-    return c.slumpOk===false?{cls:"bad",t:"slump fora"}:c.fckOk===false?{cls:"bad",t:"fck abaixo da OAE"}:c.acOk===false?{cls:"warn",t:"a/c acima da OAE"}:c.tempoOk===false?{cls:"warn",t:"tempo > "+fmtMin(c.lim)}:{cls:"ok",t:"slump ok"};
+    return c.slumpOk===false?{cls:"bad",t:"slump fora"}:c.fckOk===false?{cls:"bad",t:"fck abaixo da OAE"}:c.acOk===false?{cls:"warn",t:"a/c acima da OAE"}:c.tempoOk===false?{cls:"warn",t:"tempo > "+fmtMin(c.lim)}:{cls:"ok",t:rp.d7.ok===true?"7 d aprovado · aguardando 28 d":"slump ok"};
   } else if(e.tipo==="taxa"){
     const cs=(e.bandejas||[]).map(b=>calcBandeja(e,b)).filter(c=>ok(c.taxa));
     if(!cs.length) return {cls:"neutral",t:"sem leitura"};
@@ -957,8 +961,13 @@ function telaConc(id){
       ${hora("hDosagem","Dosagem (usina)")}${hora("hChegada","Chegada na obra")}${hora("hInicio","Início descarga")}${hora("hTermino","Término descarga")}
       ${campo("c_moldador","Moldador",e.moldador)}
     </div><div class="calc" id="concCalc"></div></section>
+    <h2>Rompimentos <span class="u">(MPa)</span></h2>
+    <section class="card"><div class="grid g2">
+      ${[["r7a","7 dias – CP 1"],["r7b","7 dias – CP 2"],["r28a","28 dias – CP 1"],["r28b","28 dias – CP 2"]].map(([k,r])=>`<label class="f">${r}<input id="c_${k}" class="num" inputmode="decimal" data-pos-envio="1" value="${esc(e[k]||"")}"></label>`).join("")}
+    </div><div class="calc" id="rompCalc"></div>
+    <p class="note">7 dias: os dois CPs ≥ 65% do fck. 28 dias: os dois CPs ≥ fck. Se um CP falhar, reprova. Pode preencher depois do envio ao PC.</p></section>
     ${rodapeEnsaio(e)}`;
-  const campos=["registro","data","local","rua","estrutura","elemTipo","estDe","estAte","elemCompl","traco","concreteira","fck","cimento","slumpEsp","tolSlump","lancamento",...DOSAGEM.map(([k])=>k),"slump","cps","idades","nf","placa","volume","acumulado","hDosagem","hChegada","hInicio","hTermino","moldador"];
+  const campos=["registro","data","local","rua","estrutura","elemTipo","estDe","estAte","elemCompl","traco","concreteira","fck","cimento","slumpEsp","tolSlump","lancamento",...DOSAGEM.map(([k])=>k),"slump","cps","idades","nf","placa","volume","acumulado","hDosagem","hChegada","hInicio","hTermino","moldador","r7a","r7b","r28a","r28b"];
   campos.forEach(k=>{const el=$("#c_"+k);if(!el)return;el.addEventListener(el.tagName==="SELECT"?"change":"input",()=>{e[k]=el.value;tocou(e);
     if(k==="traco"){const t=DB.cad.tracos.find(x=>x.nome===el.value);if(t){e.concreteira=t.concreteira;e.fck=fmtIn(t.fck);e.cimento=t.cimento;e.slumpEsp=fmtIn(t.slump);e.tolSlump=fmtIn(t.tolSlump);
       DOSAGEM.forEach(([x])=>{if(x!=="dAgua")e[x]=t[x]||"";});
@@ -973,13 +982,24 @@ function telaConc(id){
   ligarRodape(e);atualizarConc(e);
   setBar([{t:"Concluir",cls:"primary",f:()=>concluir(e,"Série guardada no aparelho")}]);
 }
+// rompimentos: 7 d = os dois CPs ≥ 65% do fck; 28 d = os dois ≥ fck (regra do Takashi: se um CP falhar, reprova)
+function dataMais(d,n){if(!d)return "";const t=new Date(d+"T12:00:00");if(isNaN(t))return "";t.setDate(t.getDate()+n);return t.toISOString().slice(0,10);}
+function calcRomp(e){const fck=num(e.fck);
+  const um=(a,b,pct,dias)=>{const va=num(e[a]),vb=num(e[b]),min=ok(fck)?Math.round(fck*pct*100)/100:NaN,vs=[va,vb].filter(ok);
+    let r=null;if(ok(min)&&vs.length){if(vs.some(v=>v<min-1e-9))r=false;else if(vs.length===2)r=true;}
+    return {a:va,b:vb,min,ok:r,data:dataMais(e.data,dias)};};
+  return {d7:um("r7a","r7b",0.65,7),d28:um("r28a","r28b",1,28)};}
+function atualizarRomp(e){const el=$("#rompCalc");if(!el)return;const rp=calcRomp(e),hj=new Date().toISOString().slice(0,10);
+  const lin=(d,rot,x)=>{const ch=x.ok==null?'<span class="chip neutral">'+(x.data&&x.data>hj&&!ok(x.a)&&!ok(x.b)?"aguardando":"–")+'</span>':`<span class="chip ${x.ok?"ok":"bad"}">${x.ok?"APROVADO":"REPROVADO"}</span>`;
+    return `<div>${rot} <span style="font-size:12px;font-weight:400">(${x.data?dataBR(x.data):"sem data"})</span><b>${[x.a,x.b].map(v=>ok(v)?fmt(v,1):"–").join(" / ")} <span style="font-size:12px;font-weight:400">(mín. ${ok(x.min)?fmt(x.min,1):"?"})</span> ${ch}</b></div>`;};
+  el.innerHTML=lin(7,"7 dias",rp.d7)+lin(28,"28 dias",rp.d28)+(ok(num(e.fck))?"":'<p class="note" style="grid-column:1/-1">Escolha o traço (fck) para conferir.</p>');}
 // previsão da água (cinza na caixa): a do traço e a máxima pelo a/c da OAE
 function previsaoAgua(e){
   const t=DB.cad.tracos.find(x=>x.nome===e.traco)||{},r=regraOAE(e),cim=ultNum(e.dCimento),ag=ultNum(t.dAgua);
   const p=[];if(ok(ag))p.push("traço "+String(t.dAgua).trim());if(r&&ok(cim))p.push("máx. "+fmtIn(Math.floor(r.ac*cim*10)/10));
   return p.length?p.join(" · "):"";}
 function atualizarConc(e){
-  const pa=$("#c_dAgua");if(pa)pa.placeholder=previsaoAgua(e);
+  const pa=$("#c_dAgua");if(pa)pa.placeholder=previsaoAgua(e);atualizarRomp(e);
   const c=calcConc(e);
   const sChip=c.slumpOk==null?'<span class="chip neutral">–</span>':`<span class="chip ${c.slumpOk?"ok":"bad"}">${c.slumpOk?"OK":"FORA"}</span>`;
   const tChip=c.tempoOk==null?'<span class="chip neutral">–</span>':`<span class="chip ${c.tempoOk?"ok":"warn"}">${c.tempoOk?"OK":"> "+fmtMin(c.lim)}</span>`;
@@ -1320,7 +1340,8 @@ function pacote(lista){
         Object.assign(base,{local:e.local,estrutura:e.estrutura,elemento:e.elemento,lado:e.lado,traco:e.traco,concreteira:e.concreteira,fck:n2(e.fck),cimento:e.cimento,
           slumpEsp:n2(e.slumpEsp),tolSlump:n2(e.tolSlump),slump:n2(e.slump),cps:n2(e.cps),idades:e.idades,nf:e.nf,placa:e.placa,volume:n2(e.volume),acumulado:n2(e.acumulado),
           hDosagem:e.hDosagem,hChegada:e.hChegada,hInicio:e.hInicio,hTermino:e.hTermino,moldador:e.moldador,
-          lancamento:e.lancamento||"",dosagem:Object.fromEntries(DOSAGEM.map(([k])=>[k,e[k]||""])),calc:{slumpOk:c.slumpOk,tempoMin:ok(c.tempo)?c.tempo:null}});
+          lancamento:e.lancamento||"",dosagem:Object.fromEntries(DOSAGEM.map(([k])=>[k,e[k]||""])),calc:{slumpOk:c.slumpOk,tempoMin:ok(c.tempo)?c.tempo:null},
+          rompimentos:(()=>{const rp=calcRomp(e);return {r7a:n2(e.r7a),r7b:n2(e.r7b),r28a:n2(e.r28a),r28b:n2(e.r28b),ok7:rp.d7.ok,ok28:rp.d28.ok};})()});
       } else if(e.tipo==="taxa"){
         Object.assign(base,{emulsao:e.material,proj:n2(e.proj),tolerancia:n2(DB.cad.cfg.tolTaxa),
           bandejas:e.bandejas.filter(b=>ok(num(b.total))).map(b=>{const c=calcBandeja(e,b);return {estaca:b.estaca,posicao:b.posicao,temp:n2(b.temp),
