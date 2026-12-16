@@ -44,6 +44,7 @@ function doPost(e) {
     if (d.acao === 'sync') return resposta(sincronizar(d, quem));
     if (d.acao === 'lixeira') return resposta(listarLixeira(quem));
     if (d.acao === 'restaurar') return resposta(restaurar(String(d.id || ''), quem));
+    if (d.acao === 'pedir' || d.acao === 'liberar' || d.acao === 'recusar') return resposta(pedidoCorrecao(d, quem));
     var conteudo = String(d.conteudo || '');
     var pac = JSON.parse(conteudo);                       // precisa ser um JSON do app
     if (pac.app !== 'ensaios-campo-trincheira') return resposta({ ok: false, erro: 'arquivo não é do app' });
@@ -168,6 +169,22 @@ var ADMINS = ['Takashi'];
 var COLS_HIST = ['data e hora', 'quem', 'ação', 'id', 'tipo', 'registro', 'rua / local', 'campo', 'valor antigo', 'valor novo'];
 var COLS_LIXO = ['apagado em', 'apagado por', 'id', 'tipo', 'registro', 'data', 'rua / local', 'autor', 'enviado ao PC', 'restaurado', 'dados (não mexer)'];
 var PASTA_BACKUP = 'BACKUP ENSAIOS APP';
+var HORAS_LIBERACAO = 24;   // liberação para correção vale até a pessoa concluir de novo ou passar este tempo
+// campos que qualquer pessoa com senha pode preencher, mesmo em série de outro ou já enviada ao PC (rompimentos do concreto)
+var CAMPOS_POS_ENVIO = { concreto: ['r7a', 'r7b', 'r28a', 'r28b'] };
+function nomeAdm(q) { return q === 'adm' ? ADMINS[0] : q; }
+function liberadoPara(o, quem) {
+  var l = o && o.liberado;
+  return !!(l && mesmoAutor(l.para, quem) && semAcento(l.para) && Number(l.ate || 0) > Date.now());
+}
+// só mudou campos que podem mudar depois do envio?
+function soCamposPosEnvio(antigo, novo) {
+  var ok = CAMPOS_POS_ENVIO[antigo.tipo] || [];
+  if (!ok.length) return false;
+  var a = JSON.parse(JSON.stringify(antigo)), b = JSON.parse(JSON.stringify(novo));
+  ok.forEach(function (k) { delete a[k]; delete b[k]; });
+  return diferencas(a, b).filter(function (d) { return !/^(concluidoEm|liberado|pedido)/.test(d[0]); }).length === 0;
+}
 function semAcento(x) { return String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
 function ehAdm(quem) { return quem === 'adm' || ADMINS.some(function (a) { return semAcento(a) === semAcento(quem); }); }
 // o autor gravado pode ser o nome curto ("Paulo") ou o da senha ("Paulo Henrique"); "adm" é o Takashi
@@ -225,9 +242,12 @@ function sincronizar(d, quem) {
       // ---- trava: quem pode mexer neste ensaio
       if (antigo) {
         var motivo = '';
+        var lib = !it.apagado && liberadoPara(antigo, quem), dono = mesmoAutor(antigo.autor, quem) || lib;
         if (atual[9] === 'apagado') motivo = 'está na lixeira';
-        else if (!adm && !mesmoAutor(antigo.autor, quem)) motivo = 'só ' + (antigo.autor === 'adm' ? ADMINS[0] : antigo.autor) + ' (quem criou) ou o administrador pode alterar';
-        else if (!adm && String(atual[10] || '')) motivo = 'já foi enviado ao PC; só o administrador pode alterar';
+        else if (!it.apagado && soCamposPosEnvio(antigo, it.dados || {})) motivo = '';   // rompimentos: qualquer pessoa com senha
+        else if (!adm && !dono) motivo = 'só ' + nomeAdm(antigo.autor) + ' (quem criou) ou o Takashi pode ' + (it.apagado ? 'apagar' : 'alterar') + '. Peça a correção pelo app';
+        else if (!adm && !lib && String(atual[10] || '') && (it.apagado || !soCamposPosEnvio(antigo, it.dados || {})))
+          motivo = 'já foi enviado ao PC; ' + (it.apagado ? 'só o Takashi pode apagar' : 'peça a correção pelo app para o Takashi liberar');
         if (motivo) { recusados.push({ id: it.id, motivo: (it.apagado ? 'Não apagou: ' : 'Alteração recusada: ') + motivo }); return; }
       }
       var o = it.apagado ? antigo : it.dados;
@@ -235,6 +255,12 @@ function sincronizar(d, quem) {
       var antes = antigo ? JSON.parse(JSON.stringify(antigo)) : null;
       o.atualizado = Number(it.atualizado || Date.now());
       o.autor = antigo ? (antigo.autor || quem) : quem;   // o autor é sempre quem criou (pela senha), nunca o que o celular diz
+      // liberação e pedido de correção só mudam pelas ações liberar/pedir/recusar, nunca pelo que o celular manda
+      if (antigo && antigo.liberado) o.liberado = antigo.liberado; else delete o.liberado;
+      if (antigo && antigo.pedido) o.pedido = antigo.pedido; else delete o.pedido;
+      var fimCorrecao = false;
+      if (o.liberado && !it.apagado && liberadoPara(o, quem) && Number(o.concluidoEm || 0) > Number(o.liberado.em || 0)) { delete o.liberado; fimCorrecao = true; }
+      if (o.liberado && Number(o.liberado.ate || 0) <= Date.now()) delete o.liberado;
       o.alteradoPor = quem;
       // ensaio novo com número automático já usado por outro celular: pega o próximo livre
       if (!antigo && !it.apagado && o.regAuto) {
@@ -261,10 +287,11 @@ function sincronizar(d, quem) {
           o.rua || o.local || '', o.autor === 'adm' ? ADMINS[0] : (o.autor || ''), enviado ? 'sim' : 'não', '', JSON.stringify(o)]);
       } else if (!antigo) {
         if (o.concluido) anota('criou já concluído', o);
-      } else if (antes.concluido || !mesmoAutor(antigo.autor, quem)) {
+      } else if (antes.concluido || !mesmoAutor(antigo.autor, quem) || antes.liberado) {
         // rascunho do próprio autor não entra (seriam centenas de linhas enquanto ele digita)
         if (!antes.concluido && o.concluido) anota('concluiu', o);
-        else diferencas(antes, o).forEach(function (df) { anota('alterou', o, df[0], df[1], df[2]); });
+        else diferencas(antes, o).forEach(function (df) { if (!/^(concluidoEm|liberado|pedido)/.test(df[0])) anota(antes.liberado ? 'corrigiu (liberado)' : 'alterou', o, df[0], df[1], df[2]); });
+        if (fimCorrecao) anota('terminou a correção (travou de novo)', o);
       } else if (o.concluido) anota('concluiu', o);
       var linha = [o.id, o.tipo || '', String(o.registro || ''), o.data || '', o.rua || o.local || '', o.autor || '', quem,
                    new Date(o.atualizado), seq, sit, enviado, JSON.stringify(o)];
@@ -325,6 +352,43 @@ function restaurar(id, quem) {
         var ids = lx.getRange(2, 3, lx.getLastRow() - 1, 1).getValues(), feitos = lx.getRange(2, 10, lx.getLastRow() - 1, 1).getValues();
         for (var k = ids.length - 1; k >= 0; k--) if (ids[k][0] === id && !feitos[k][0]) { lx.getRange(k + 2, 10).setValue('restaurado em ' + Utilities.formatDate(agora, 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm') + ' por ' + q); break; }
       }
+      return { ok: true };
+    }
+    return { ok: false, erro: 'ensaio não encontrado' };
+  } finally { lock.releaseLock(); }
+}
+// ---------- Pedido e liberação de correção ----------
+// pedir {id, motivo}: quem não pode alterar pede; liberar {id, para}: só o Takashi, vale HORAS_LIBERACAO ou até concluir; recusar {id}
+function pedidoCorrecao(d, quem) {
+  var lock = LockService.getScriptLock(); lock.waitLock(25000);
+  try {
+    var sh = planilhaEnsaios(), ss = sh.getParent(), pr = PropertiesService.getScriptProperties(), n = sh.getLastRow();
+    var linhas = n > 1 ? sh.getRange(2, 1, n - 1, COLS.length).getValues() : [], id = String(d.id || '');
+    for (var i = 0; i < linhas.length; i++) {
+      var l = linhas[i]; if (l[0] !== id) continue;
+      if (l[9] === 'apagado') return { ok: false, erro: 'esse ensaio está na lixeira' };
+      var o = JSON.parse(l[11] || '{}'), agora = new Date(), acao = '', obs = '';
+      if (d.acao === 'pedir') {
+        var motivo = String(d.motivo || '').trim().slice(0, 300);
+        if (!motivo) return { ok: false, erro: 'escreva o que precisa corrigir' };
+        o.pedido = { quem: quem, motivo: motivo, em: Date.now() }; acao = 'pediu correção'; obs = motivo;
+      } else {
+        if (!ehAdm(quem)) return { ok: false, erro: 'só o Takashi libera ou recusa correção' };
+        if (d.acao === 'liberar') {
+          var para = String(d.para || (o.pedido && o.pedido.quem) || o.autor || '').trim();
+          if (!para) return { ok: false, erro: 'diga para quem liberar' };
+          o.liberado = { para: para, por: nomeAdm(quem), em: Date.now(), ate: Date.now() + HORAS_LIBERACAO * 3600000 };
+          acao = 'liberou correção para ' + nomeAdm(para) + ' (' + HORAS_LIBERACAO + ' h)'; obs = o.pedido ? o.pedido.motivo : '';
+        } else { acao = 'recusou o pedido de ' + nomeAdm(o.pedido ? o.pedido.quem : '?'); obs = o.pedido ? o.pedido.motivo : ''; }
+        delete o.pedido;
+      }
+      o.atualizado = Date.now();
+      var seq = Number(pr.getProperty('SEQ') || 0) + 1; pr.setProperty('SEQ', String(seq));
+      sh.getRange(i + 2, 8, 1, 2).setValues([[new Date(o.atualizado), seq]]);
+      // mantém "enviado ao PC" valendo (o PC não lança de novo só por causa do pedido)
+      if (String(l[10] || '') && String(l[10]) === String(JSON.parse(l[11] || '{}').atualizado)) sh.getRange(i + 2, 11).setValue(String(o.atualizado));
+      sh.getRange(i + 2, 12).setValue(JSON.stringify(o));
+      abaPlanilha(ss, 'HISTÓRICO', COLS_HIST, '#E2EFDA').appendRow([agora, quem === 'adm' ? ADMINS[0] + ' (adm)' : quem, acao, o.id, o.tipo || '', String(o.registro || ''), o.rua || o.local || '', 'motivo', '', obs]);
       return { ok: true };
     }
     return { ok: false, erro: 'ensaio não encontrado' };

@@ -361,7 +361,7 @@ function render(){
   const en=["dens","benk","taxa","conc","betu","cim"].includes(v)&&DB.ensaios.find(x=>x.id===tela.arg);
   if(en){const q=quemFez(en),alt=nomePessoa(en.alteradoPor);
     $("#app").insertAdjacentHTML("afterbegin",`<p class="note" id="quemFez" style="margin:0">${en.exemplo?"EXEMPLO do app: valores tirados de uma ficha só para mostrar como funciona. Ninguém preencheu.":q?`Preenchido por <b>${esc(q)}</b>`:"Quem preencheu: não informado (preencha o Laboratorista no fim da tela)"}${alt&&alt!==q?` · última alteração por <b>${esc(alt)}</b>`:""}</p>`);
-    const m=motivoTrava(en);if(m){$("#quemFez").insertAdjacentHTML("afterend",`<p class="chip warn" id="travaAviso" style="margin:0;white-space:normal">🔒 ${esc(m)}</p>`);setBar(null);travarTela();}}
+    const m=motivoTrava(en);$("#quemFez").insertAdjacentHTML("afterend",blocoCorrecao(en,m));ligarCorrecao(en);if(m){setBar(null);travarTela();}}
 }
 /* ===== proteção (16/12): só quem criou altera, e só até ir para o PC; o Takashi (administrador) altera tudo.
    A regra vale no código do Google; aqui só deixa os campos cinza para ninguém perder tempo digitando. ===== */
@@ -370,17 +370,55 @@ function semAc(x){return String(x||"").normalize("NFD").replace(/[\u0300-\u036f]
 function souAdm(){return DB.adm!=null?!!DB.adm:(DB.quem==="adm"||ADMINS.some(a=>semAc(a)===semAc(DB.quem)));}
 function mesmoAutor(autor,quem){const a=semAc(autor==="adm"?ADMINS[0]:autor),q=semAc(quem==="adm"?ADMINS[0]:quem);
   if(!a||!q)return true;return a===q||q.startsWith(a+" ")||a.startsWith(q+" ");}
+function liberadoAqui(e){const l=e&&e.liberado;return !!(l&&DB.quem&&mesmoAutor(l.para,DB.quem)&&String(l.para||"").trim()&&Number(l.ate||0)>Date.now());}
+function hhmm(t){const d=new Date(t);return d.toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});}
 function motivoTrava(e){
-  if(!e||e.exemplo||!DB.quem||souAdm())return "";
+  if(!e||e.exemplo||!DB.quem||souAdm()||liberadoAqui(e))return "";
   if(e._base==null&&!e._bt)return "";                 // ainda não subiu: é deste celular
-  if(!mesmoAutor(e.autor,DB.quem))return "Só leitura: criado por "+nomePessoa(e.autor)+". Só quem criou ou o Takashi pode alterar.";
-  if(e.foiAoPC||e.status==="exportado")return "Travado: já foi enviado ao PC. Para corrigir, fale com o Takashi.";
+  if(!mesmoAutor(e.autor,DB.quem))return "Só leitura: criado por "+nomePessoa(e.autor)+". Para corrigir, peça a liberação ao Takashi.";
+  if(e.foiAoPC||e.status==="exportado")return "Travado: já foi enviado ao PC. Para corrigir, peça a liberação ao Takashi.";
   return "";
 }
-// deixa tudo cinza; só os botões de ver outro lado (viga) continuam
-function travarTela(){if(!motivoTrava(DB.ensaios.find(x=>x.id===tela.arg)))return;
+// deixa tudo cinza; só os botões de ver outro lado (viga), o pedido de correção e os campos que podem mudar depois do envio
+// (data-pos-envio, ex. rompimentos do concreto: qualquer pessoa) continuam
+function travarTela(){const e=DB.ensaios.find(x=>x.id===tela.arg);if(!motivoTrava(e))return;
+  const posEnvio=true;   // rompimentos: qualquer um digita (o Google confere)
   document.querySelectorAll("#app input,#app select,#app textarea,#app button").forEach(el=>{
-    if(tela.nome==="benk"&&el.matches(".seg [data-lado]"))return;el.disabled=true;});}
+    if(tela.nome==="benk"&&el.matches(".seg [data-lado]"))return;
+    if(el.closest("[data-correcao]")||(posEnvio&&el.closest("[data-pos-envio]")))return;el.disabled=true;});}
+/* ===== pedido e liberação de correção ===== */
+function blocoCorrecao(e,m){
+  if(!e||e.exemplo||(e._base==null&&!e._bt))return "";
+  const p=e.pedido,l=e.liberado,c=envioCfg();if(!c.url)return m?`<p class="chip warn" id="travaAviso" style="margin:0;white-space:normal">🔒 ${esc(m)}</p>`:"";
+  let h="";
+  if(souAdm()){
+    if(p)h+=`<div class="card" data-correcao style="gap:6px;border-color:var(--warn,#b54708)"><b>✋ ${esc(nomePessoa(p.quem))} pediu para corrigir</b><span class="note">“${esc(p.motivo)}” · ${hhmm(p.em)}</span>
+      <div class="row"><button class="btn primary small" type="button" id="corLib">Liberar para ${esc(nomePessoa(p.quem))}</button><button class="btn small" type="button" id="corRec">Recusar</button></div></div>`;
+    if(l&&Number(l.ate)>Date.now())h+=`<p class="note" style="margin:0">✏️ Liberado para correção de <b>${esc(nomePessoa(l.para))}</b> até ${hhmm(l.ate)}.</p>`;
+    else if(!p&&(e.foiAoPC||e.status==="exportado"))h+=`<div data-correcao><button class="btn small" type="button" id="corLibOutro">Liberar para correção…</button></div>`;
+    return h;
+  }
+  if(liberadoAqui(e))return `<p class="chip ok" style="margin:0;white-space:normal">✏️ Liberado pelo ${esc(nomePessoa(l.por))} para você corrigir até ${hhmm(l.ate)}. Toque em Concluir quando terminar: aí trava de novo.</p>`;
+  if(!m)return "";
+  h=`<p class="chip warn" id="travaAviso" style="margin:0;white-space:normal">🔒 ${esc(m)}</p>`;
+  if(p&&mesmoAutor(p.quem,DB.quem))h+=`<p class="note" style="margin:0">✋ Pedido de correção enviado (${hhmm(p.em)}). Aguardando o Takashi liberar.</p>`;
+  else h+=`<div data-correcao><button class="btn small" type="button" id="corPedir">Pedir para corrigir</button></div>`;
+  return h;
+}
+async function acaoCorrecao(corpo,ok){
+  if(!garantirSenha(envioCfg(),true))return;
+  try{const j=await chamarGoogle(corpo);
+    if(j&&j.ok){toast(ok);await sincronizar(false);render();}
+    else toast("Não deu: "+(j&&j.erro&&!/acao|sync|conteudo/i.test(j.erro)?j.erro:"o código do Google ainda é o antigo"));}
+  catch(err){toast("Sem internet ou sem resposta do Google");}}
+function ligarCorrecao(e){
+  if($("#corPedir"))$("#corPedir").onclick=()=>{const mo=(prompt("O que precisa corrigir? (o Takashi vai ler)")||"").trim();if(!mo)return;
+    acaoCorrecao({acao:"pedir",id:e.id,motivo:mo},"Pedido enviado ao Takashi");};
+  if($("#corLib"))$("#corLib").onclick=()=>acaoCorrecao({acao:"liberar",id:e.id},"Liberado por 24 h");
+  if($("#corRec"))$("#corRec").onclick=()=>acaoCorrecao({acao:"recusar",id:e.id},"Pedido recusado");
+  if($("#corLibOutro"))$("#corLibOutro").onclick=()=>{const q=(prompt("Liberar a correção para quem? (nome igual ao da senha)",nomePessoa(e.autor))||"").trim();if(!q)return;
+    acaoCorrecao({acao:"liberar",id:e.id,para:q==="Takashi"?"adm":q},"Liberado para "+q+" por 24 h");};
+}
 function nomePessoa(x){x=String(x||"").trim();return x==="adm"?"Takashi":x;}
 function quemFez(e){return nomePessoa(e.autor)||String(e.laboratorista||"").trim();}
 
@@ -492,7 +530,7 @@ function vazio(e){
 function concluir(e,msg){
   const f=faltando(e);
   if(f.length){toast("Falta preencher: "+f.join(", ")+". Sem isso o ensaio não vai para o PC.");return;}
-  e.concluido=true;salvar();
+  e.concluido=true;e.concluidoEm=Date.now();salvar();
   const c=envioCfg();
   toast(c.url&&c.chave?"Concluído: vai para o PC sozinho na próxima sincronização":(msg||"Ensaio guardado no aparelho"));ir("lista");sincronizar(false);
 }
@@ -548,6 +586,7 @@ function telaLista(){
       <button class="btn primary" type="button" id="nCim" style="grid-column:1/-1">+ Cimento: reciclagem / BGTC<small>taxa de cimento pela bandeja ou moldagem de CPs</small></button>
     </section>
     ${blocoSync()}
+    ${blocoPedidos()}
     ${temEx?`<div class="note card" style="gap:8px">Os dois ensaios marcados como EXEMPLO usam valores das fichas R41 (densidade) e R32 (Benkelman) só para mostrar como o app funciona.
       <div><button class="btn small" type="button" id="limparEx">Apagar exemplos</button></div></div>`:""}
     <div class="filter" role="group" aria-label="Filtro">
@@ -571,6 +610,7 @@ function telaLista(){
     ${blocoLancados()}
     ${envioCfg().url?`<div><button class="btn small" type="button" id="verLixeira">🗑 Lixeira (ensaios apagados)</button></div>`:""}`;
   if($("#verLixeira"))$("#verLixeira").onclick=()=>ir("lixeira");
+  document.querySelectorAll("[data-pedido]").forEach(b=>b.onclick=()=>{const e=DB.ensaios.find(x=>x.id===b.dataset.pedido);if(e)ir(TELA[e.tipo],e.id);});
   if($("#lancAtu"))$("#lancAtu").onclick=()=>buscarLancados(true);
   if($("#syncAgora"))$("#syncAgora").onclick=()=>sincronizar(true);
   if($("#velhosApagar"))$("#velhosApagar").onclick=()=>{confirmando="velhos";render();};
@@ -1586,6 +1626,12 @@ function telaLixeira(){
       if(j&&j.ok){toast("Restaurado: volta para a lista de todos");DB.apagados=(DB.apagados||[]).filter(t=>t.id!==b.dataset.rest);lixo=null;await sincronizar(false);render();}
       else{toast("Não restaurou: "+(j&&j.erro||"erro"));b.disabled=false;b.textContent="Restaurar";}}
     catch(e){toast("Sem internet ou sem resposta do Google");b.disabled=false;b.textContent="Restaurar";}});
+}
+function blocoPedidos(){
+  if(!souAdm())return "";const L=DB.ensaios.filter(e=>e.pedido&&!e.exemplo);if(!L.length)return "";
+  return `<div class="card" style="gap:6px;border-color:var(--warn,#b54708)"><b>✋ Pedidos de correção (${L.length})</b>
+    ${L.map(e=>`<button class="btn small" type="button" data-pedido="${esc(e.id)}" style="text-align:left;white-space:normal">${esc(rotTag(e))} · ${esc(e.rua||e.local||"")} — ${esc(nomePessoa(e.pedido.quem))}: “${esc(e.pedido.motivo)}”</button>`).join("")}
+    <span class="note">Toque para abrir e liberar ou recusar.</span></div>`;
 }
 function blocoSync(){
   const c=envioCfg();if(!c.url)return "";
