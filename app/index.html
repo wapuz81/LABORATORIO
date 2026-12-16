@@ -371,10 +371,18 @@ function souAdm(){return DB.adm!=null?!!DB.adm:(DB.quem==="adm"||ADMINS.some(a=>
 function mesmoAutor(autor,quem){const a=semAc(autor==="adm"?ADMINS[0]:autor),q=semAc(quem==="adm"?ADMINS[0]:quem);
   if(!a||!q)return true;return a===q||q.startsWith(a+" ")||a.startsWith(q+" ");}
 function motivoTrava(e){
-  if(!e||e.exemplo||!DB.quem||souAdm())return "";
+  if(!e||e.exemplo||!DB.quem||souAdm()||DB.altera)return "";
   if(e._base==null&&!e._bt)return "";                 // ainda não subiu: é deste celular
   if(!mesmoAutor(e.autor,DB.quem))return "Só leitura: criado por "+nomePessoa(e.autor)+". Só quem criou ou o Takashi pode alterar.";
   if(e.foiAoPC||e.status==="exportado")return "Travado: já foi enviado ao PC. Para corrigir, fale com o Takashi.";
+  return "";
+}
+// apagar: só o administrador, ou quem criou enquanto não foi ao PC (quem tem ALTERA corrige mas não apaga o dos outros)
+function motivoApagar(e){
+  if(!e||e.exemplo||!DB.quem||souAdm())return "";
+  if(e._base==null&&!e._bt)return "";
+  if(!mesmoAutor(e.autor,DB.quem))return "Só quem criou ou o Takashi pode apagar.";
+  if(e.foiAoPC||e.status==="exportado")return "Já foi enviado ao PC: só o Takashi pode apagar.";
   return "";
 }
 // deixa tudo cinza; só os botões de ver outro lado (viga) continuam
@@ -565,7 +573,7 @@ function telaLista(){
           <span class="main"><span class="t">${esc(e.tipo==="concreto"?(e.local||e.rua||"Local não informado"):(e.rua||"Rua não informada"))}${e.exemplo?' <span class="chip warn">EXEMPLO</span>':""}</span>
             <span class="s" style="display:block">${dataBR(e.data)} · ${e.tipo==="concreto"?esc((e.estrutura||"")+" "+(e.elemento||"")):(e.tipo==="betume"?"Faixa "+esc(e.faixa||"?"):esc(e.material||"material?"))+" · "+esc(e.camada||"camada?")}${e.status==="exportado"?" · no PC":(e.concluido?" · concluído":"")}${sujo(e)?" · ⟳ não sincronizado":""}${soNesteCelular?" · 📱 só neste celular":""}</span>
             <span class="chip ${s.cls}" style="display:inline-block;margin-top:4px;white-space:normal">${s.t}</span></span>
-        </button>${motivoTrava(e)?`<span class="btn small rmitem" aria-label="Travado" title="${esc(motivoTrava(e))}" style="opacity:.5">🔒</span>`:`<button class="btn small danger rmitem" type="button" data-rm="${e.id}" aria-label="Apagar ensaio ${rotTag(e)}">🗑</button>`}</div>`;}).join(""):`<div class="empty">Nenhum ensaio aqui. Toque em “+ Densidade in situ” ou “+ Viga Benkelman” para começar.</div>`}
+        </button>${motivoApagar(e)?`<span class="btn small rmitem" aria-label="Travado" title="${esc(motivoApagar(e))}" style="opacity:.5">🔒</span>`:`<button class="btn small danger rmitem" type="button" data-rm="${e.id}" aria-label="Apagar ensaio ${rotTag(e)}">🗑</button>`}</div>`;}).join(""):`<div class="empty">Nenhum ensaio aqui. Toque em “+ Densidade in situ” ou “+ Viga Benkelman” para começar.</div>`}
     </div>
     <p class="note">Versão do app: ${VERSAO_APP}. ${DB.syncQuando&&!DB.syncErro?"Ensaio concluído vai para o PC sozinho.":pend+" ensaio(s) ainda não exportado(s). Os dados ficam guardados só neste aparelho até você exportar."}</p>
     ${blocoLancados()}
@@ -643,7 +651,7 @@ function rodapeEnsaio(e){
       <label class="f">Laboratorista<input id="c_lab" value="${esc(e.laboratorista||"")}"></label>
       ${confirmando===e.id?`<div class="confirm"><b>Apagar este ensaio?</b><span class="note">${compartilhavel(e)?"Ele sai de todos os celulares e vai para a Lixeira (dá para restaurar).":"Se ainda não foi exportado, os dados se perdem."}</span>
         <div class="row"><button class="btn danger" type="button" id="apSim">Apagar</button><button class="btn" type="button" id="apNao">Cancelar</button></div></div>`
-        :`<div><button class="btn danger small" type="button" id="apagar">Apagar ensaio</button></div>`}
+        :motivoApagar(e)?"":`<div><button class="btn danger small" type="button" id="apagar">Apagar ensaio</button></div>`}
     </section>`;
 }
 function apagarEnsaio(id){const e=DB.ensaios.find(x=>x.id===id);if(!e)return;DB.ensaios=DB.ensaios.filter(x=>x.id!==id);
@@ -1534,7 +1542,7 @@ async function sincronizar(avisar){
   try{
     // 1º) traz o que os outros celulares mudaram e junta com o que foi digitado aqui
     let j=await chamarSync(c,[]);if(erro(j))return;
-    DB.syncErro="";DB.quem=j.quem;DB.syncSeq=j.seq;DB.adm=j.adm;
+    DB.syncErro="";DB.quem=j.quem;DB.syncSeq=j.seq;DB.adm=j.adm;DB.altera=!!j.altera;
     let r1=aplicarSync(j);
     // 2º) sobe só o que foi alterado neste celular (já juntado)
     const enviados={};
