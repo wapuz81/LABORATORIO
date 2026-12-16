@@ -191,7 +191,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "47 (15/12)";
+const VERSAO_APP = "48 (16/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -327,7 +327,7 @@ function exemplos(){
 
 /* ================= Navegação ================= */
 let tela={nome:"lista"}, filtro="todos", confirmando=null;
-function ir(nome,arg){if(nome!=="exportar")reenviarTodos=false;
+function ir(nome,arg){if(nome!=="exportar")reenviarTodos=false;if(nome==="lixeira")lixo=null;
   if(tela.arg&&tela.arg!==arg){
     const v=DB.ensaios.find(x=>x.id===tela.arg);
     if(v?.preenchido===false)DB.ensaios=DB.ensaios.filter(x=>x!==v);
@@ -357,9 +357,67 @@ function render(){
   else if(v==="cim") telaCim(tela.arg);
   else if(v==="cadastros") telaCad();
   else if(v==="exportar") telaExport();
+  else if(v==="lixeira") telaLixeira();
   const en=["dens","benk","taxa","conc","betu","cim"].includes(v)&&DB.ensaios.find(x=>x.id===tela.arg);
   if(en){const q=quemFez(en),alt=nomePessoa(en.alteradoPor);
-    $("#app").insertAdjacentHTML("afterbegin",`<p class="note" id="quemFez" style="margin:0">${en.exemplo?"EXEMPLO do app: valores tirados de uma ficha só para mostrar como funciona. Ninguém preencheu.":q?`Preenchido por <b>${esc(q)}</b>`:"Quem preencheu: não informado (preencha o Laboratorista no fim da tela)"}${alt&&alt!==q?` · última alteração por <b>${esc(alt)}</b>`:""}</p>`);}
+    $("#app").insertAdjacentHTML("afterbegin",`<p class="note" id="quemFez" style="margin:0">${en.exemplo?"EXEMPLO do app: valores tirados de uma ficha só para mostrar como funciona. Ninguém preencheu.":q?`Preenchido por <b>${esc(q)}</b>`:"Quem preencheu: não informado (preencha o Laboratorista no fim da tela)"}${alt&&alt!==q?` · última alteração por <b>${esc(alt)}</b>`:""}</p>`);
+    const m=motivoTrava(en);$("#quemFez").insertAdjacentHTML("afterend",blocoCorrecao(en,m));ligarCorrecao(en);if(m){setBar(null);travarTela();}}
+}
+/* ===== proteção (16/12): só quem criou altera, e só até ir para o PC; o Takashi (administrador) altera tudo.
+   A regra vale no código do Google; aqui só deixa os campos cinza para ninguém perder tempo digitando. ===== */
+const ADMINS=["Takashi"];
+function semAc(x){return String(x||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g," ").trim();}
+function souAdm(){return DB.adm!=null?!!DB.adm:(DB.quem==="adm"||ADMINS.some(a=>semAc(a)===semAc(DB.quem)));}
+function mesmoAutor(autor,quem){const a=semAc(autor==="adm"?ADMINS[0]:autor),q=semAc(quem==="adm"?ADMINS[0]:quem);
+  if(!a||!q)return true;return a===q||q.startsWith(a+" ")||a.startsWith(q+" ");}
+function liberadoAqui(e){const l=e&&e.liberado;return !!(l&&DB.quem&&mesmoAutor(l.para,DB.quem)&&String(l.para||"").trim()&&Number(l.ate||0)>Date.now());}
+function hhmm(t){const d=new Date(t);return d.toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});}
+function motivoTrava(e){
+  if(!e||e.exemplo||!DB.quem||souAdm()||liberadoAqui(e))return "";
+  if(e._base==null&&!e._bt)return "";                 // ainda não subiu: é deste celular
+  if(!mesmoAutor(e.autor,DB.quem))return "Só leitura: criado por "+nomePessoa(e.autor)+". Para corrigir, peça a liberação ao Takashi.";
+  if(e.foiAoPC||e.status==="exportado")return "Travado: já foi enviado ao PC. Para corrigir, peça a liberação ao Takashi.";
+  return "";
+}
+// deixa tudo cinza; só os botões de ver outro lado (viga), o pedido de correção e os campos que podem mudar depois do envio
+// (data-pos-envio, ex. rompimentos do concreto: qualquer pessoa) continuam
+function travarTela(){const e=DB.ensaios.find(x=>x.id===tela.arg);if(!motivoTrava(e))return;
+  const posEnvio=true;   // rompimentos: qualquer um digita (o Google confere)
+  document.querySelectorAll("#app input,#app select,#app textarea,#app button").forEach(el=>{
+    if(tela.nome==="benk"&&el.matches(".seg [data-lado]"))return;
+    if(el.closest("[data-correcao]")||(posEnvio&&el.closest("[data-pos-envio]")))return;el.disabled=true;});}
+/* ===== pedido e liberação de correção ===== */
+function blocoCorrecao(e,m){
+  if(!e||e.exemplo||(e._base==null&&!e._bt))return "";
+  const p=e.pedido,l=e.liberado,c=envioCfg();if(!c.url)return m?`<p class="chip warn" id="travaAviso" style="margin:0;white-space:normal">🔒 ${esc(m)}</p>`:"";
+  let h="";
+  if(souAdm()){
+    if(p)h+=`<div class="card" data-correcao style="gap:6px;border-color:var(--warn,#b54708)"><b>✋ ${esc(nomePessoa(p.quem))} pediu para corrigir</b><span class="note">“${esc(p.motivo)}” · ${hhmm(p.em)}</span>
+      <div class="row"><button class="btn primary small" type="button" id="corLib">Liberar para ${esc(nomePessoa(p.quem))}</button><button class="btn small" type="button" id="corRec">Recusar</button></div></div>`;
+    if(l&&Number(l.ate)>Date.now())h+=`<p class="note" style="margin:0">✏️ Liberado para correção de <b>${esc(nomePessoa(l.para))}</b> até ${hhmm(l.ate)}.</p>`;
+    else if(!p&&(e.foiAoPC||e.status==="exportado"))h+=`<div data-correcao><button class="btn small" type="button" id="corLibOutro">Liberar para correção…</button></div>`;
+    return h;
+  }
+  if(liberadoAqui(e))return `<p class="chip ok" style="margin:0;white-space:normal">✏️ Liberado pelo ${esc(nomePessoa(l.por))} para você corrigir até ${hhmm(l.ate)}. Toque em Concluir quando terminar: aí trava de novo.</p>`;
+  if(!m)return "";
+  h=`<p class="chip warn" id="travaAviso" style="margin:0;white-space:normal">🔒 ${esc(m)}</p>`;
+  if(p&&mesmoAutor(p.quem,DB.quem))h+=`<p class="note" style="margin:0">✋ Pedido de correção enviado (${hhmm(p.em)}). Aguardando o Takashi liberar.</p>`;
+  else h+=`<div data-correcao><button class="btn small" type="button" id="corPedir">Pedir para corrigir</button></div>`;
+  return h;
+}
+async function acaoCorrecao(corpo,ok){
+  if(!garantirSenha(envioCfg(),true))return;
+  try{const j=await chamarGoogle(corpo);
+    if(j&&j.ok){toast(ok);await sincronizar(false);render();}
+    else toast("Não deu: "+(j&&j.erro&&!/acao|sync|conteudo/i.test(j.erro)?j.erro:"o código do Google ainda é o antigo"));}
+  catch(err){toast("Sem internet ou sem resposta do Google");}}
+function ligarCorrecao(e){
+  if($("#corPedir"))$("#corPedir").onclick=()=>{const mo=(prompt("O que precisa corrigir? (o Takashi vai ler)")||"").trim();if(!mo)return;
+    acaoCorrecao({acao:"pedir",id:e.id,motivo:mo},"Pedido enviado ao Takashi");};
+  if($("#corLib"))$("#corLib").onclick=()=>acaoCorrecao({acao:"liberar",id:e.id},"Liberado por 24 h");
+  if($("#corRec"))$("#corRec").onclick=()=>acaoCorrecao({acao:"recusar",id:e.id},"Pedido recusado");
+  if($("#corLibOutro"))$("#corLibOutro").onclick=()=>{const q=(prompt("Liberar a correção para quem? (nome igual ao da senha)",nomePessoa(e.autor))||"").trim();if(!q)return;
+    acaoCorrecao({acao:"liberar",id:e.id,para:q==="Takashi"?"adm":q},"Liberado para "+q+" por 24 h");};
 }
 function nomePessoa(x){x=String(x||"").trim();return x==="adm"?"Takashi":x;}
 function quemFez(e){return nomePessoa(e.autor)||String(e.laboratorista||"").trim();}
@@ -472,7 +530,7 @@ function vazio(e){
 function concluir(e,msg){
   const f=faltando(e);
   if(f.length){toast("Falta preencher: "+f.join(", ")+". Sem isso o ensaio não vai para o PC.");return;}
-  e.concluido=true;salvar();
+  e.concluido=true;e.concluidoEm=Date.now();salvar();
   const c=envioCfg();
   toast(c.url&&c.chave?"Concluído: vai para o PC sozinho na próxima sincronização":(msg||"Ensaio guardado no aparelho"));ir("lista");sincronizar(false);
 }
@@ -528,6 +586,7 @@ function telaLista(){
       <button class="btn primary" type="button" id="nCim" style="grid-column:1/-1">+ Cimento: reciclagem / BGTC<small>taxa de cimento pela bandeja ou moldagem de CPs</small></button>
     </section>
     ${blocoSync()}
+    ${blocoPedidos()}
     ${temEx?`<div class="note card" style="gap:8px">Os dois ensaios marcados como EXEMPLO usam valores das fichas R41 (densidade) e R32 (Benkelman) só para mostrar como o app funciona.
       <div><button class="btn small" type="button" id="limparEx">Apagar exemplos</button></div></div>`:""}
     <div class="filter" role="group" aria-label="Filtro">
@@ -538,17 +597,20 @@ function telaLista(){
         const s=situacao(e);
         const soNesteCelular=!e.exemplo&&((e.criado||0)<SYNC_CORTE||(vazio(e)&&e._base==null&&!e._h));
         return `
-        ${confirmando==="lista:"+e.id?`<div class="confirm"><b>Apagar ${rotTag(e)} · ${esc(e.rua||e.local||"")} (${dataBR(e.data)})?</b><span class="note">${e.exemplo?"É só um exemplo do app.":compartilhavel(e)?"Ele some de todos os celulares.":"Se ainda não foi para o PC, os dados se perdem."}</span>
+        ${confirmando==="lista:"+e.id?`<div class="confirm"><b>Apagar ${rotTag(e)} · ${esc(e.rua||e.local||"")} (${dataBR(e.data)})?</b><span class="note">${e.exemplo?"É só um exemplo do app.":compartilhavel(e)?"Ele sai de todos os celulares e vai para a Lixeira (dá para restaurar).":"Se ainda não foi para o PC, os dados se perdem."}</span>
           <div class="row"><button class="btn danger" type="button" data-apsim="${e.id}">Apagar</button><button class="btn" type="button" data-apnao="1">Cancelar</button></div></div>`:""}
         <div class="itemrow"><button class="item" type="button" data-id="${e.id}">
           <span class="tagcol"><span class="tag">${rotTag(e)}</span><span class="quem">${e.exemplo?"exemplo":quemFez(e)?esc(quemFez(e)):"sem nome"}</span></span>
           <span class="main"><span class="t">${esc(e.tipo==="concreto"?(e.local||e.rua||"Local não informado"):(e.rua||"Rua não informada"))}${e.exemplo?' <span class="chip warn">EXEMPLO</span>':""}</span>
             <span class="s" style="display:block">${dataBR(e.data)} · ${e.tipo==="concreto"?esc((e.estrutura||"")+" "+(e.elemento||"")):(e.tipo==="betume"?"Faixa "+esc(e.faixa||"?"):esc(e.material||"material?"))+" · "+esc(e.camada||"camada?")}${e.status==="exportado"?" · no PC":(e.concluido?" · concluído":"")}${sujo(e)?" · ⟳ não sincronizado":""}${soNesteCelular?" · 📱 só neste celular":""}</span>
             <span class="chip ${s.cls}" style="display:inline-block;margin-top:4px;white-space:normal">${s.t}</span></span>
-        </button><button class="btn small danger rmitem" type="button" data-rm="${e.id}" aria-label="Apagar ensaio ${rotTag(e)}">🗑</button></div>`;}).join(""):`<div class="empty">Nenhum ensaio aqui. Toque em “+ Densidade in situ” ou “+ Viga Benkelman” para começar.</div>`}
+        </button>${motivoTrava(e)?`<span class="btn small rmitem" aria-label="Travado" title="${esc(motivoTrava(e))}" style="opacity:.5">🔒</span>`:`<button class="btn small danger rmitem" type="button" data-rm="${e.id}" aria-label="Apagar ensaio ${rotTag(e)}">🗑</button>`}</div>`;}).join(""):`<div class="empty">Nenhum ensaio aqui. Toque em “+ Densidade in situ” ou “+ Viga Benkelman” para começar.</div>`}
     </div>
     <p class="note">Versão do app: ${VERSAO_APP}. ${DB.syncQuando&&!DB.syncErro?"Ensaio concluído vai para o PC sozinho.":pend+" ensaio(s) ainda não exportado(s). Os dados ficam guardados só neste aparelho até você exportar."}</p>
-    ${blocoLancados()}`;
+    ${blocoLancados()}
+    ${envioCfg().url?`<div><button class="btn small" type="button" id="verLixeira">🗑 Lixeira (ensaios apagados)</button></div>`:""}`;
+  if($("#verLixeira"))$("#verLixeira").onclick=()=>ir("lixeira");
+  document.querySelectorAll("[data-pedido]").forEach(b=>b.onclick=()=>{const e=DB.ensaios.find(x=>x.id===b.dataset.pedido);if(e)ir(TELA[e.tipo],e.id);});
   if($("#lancAtu"))$("#lancAtu").onclick=()=>buscarLancados(true);
   if($("#syncAgora"))$("#syncAgora").onclick=()=>sincronizar(true);
   if($("#velhosApagar"))$("#velhosApagar").onclick=()=>{confirmando="velhos";render();};
@@ -619,7 +681,7 @@ function rodapeEnsaio(e){
   return `<section class="card">
       <label class="f">Observação<textarea id="c_obs" rows="2">${esc(e.obs)}</textarea></label>
       <label class="f">Laboratorista<input id="c_lab" value="${esc(e.laboratorista||"")}"></label>
-      ${confirmando===e.id?`<div class="confirm"><b>Apagar este ensaio do aparelho?</b><span class="note">Se ainda não foi exportado, os dados se perdem.</span>
+      ${confirmando===e.id?`<div class="confirm"><b>Apagar este ensaio?</b><span class="note">${compartilhavel(e)?"Ele sai de todos os celulares e vai para a Lixeira (dá para restaurar).":"Se ainda não foi exportado, os dados se perdem."}</span>
         <div class="row"><button class="btn danger" type="button" id="apSim">Apagar</button><button class="btn" type="button" id="apNao">Cancelar</button></div></div>`
         :`<div><button class="btn danger small" type="button" id="apagar">Apagar ensaio</button></div>`}
     </section>`;
@@ -788,7 +850,7 @@ function desenharLeit(e){
     const lf=tr.querySelector('input[data-k="lf"]');lf.enterKeyHint="next";
     lf.onkeydown=ev=>{if(ev.key==="Enter"){ev.preventDefault();if(i===L.length-1)addLeit(e);else{const nx=document.querySelector(`#leit tr[data-i="${i+1}"] input[data-k="lf"]`);nx&&nx.focus();}}};
     tr.querySelector("[data-rm]").onclick=()=>{L.splice(i,1);tocou(e,false);salvar();desenharLeit(e);};});
-  atualizarBenk(e);
+  atualizarBenk(e);travarTela();
 }
 function atualizarBenk(e){
   const N=ruaN(e.rua),adm=admBenk(e),auto=admissivel(N,e.camada);
@@ -1430,7 +1492,7 @@ async function enviarPC(nome,json){
 /* ===== ensaios compartilhados: planilha Google "ENSAIOS APP" (Apps Script, POST acao:'sync') ===== */
 var SYNC_CORTE=Date.parse("2026-11-19T00:00:00-03:00");   // ensaios mais antigos (testes) ficam só no celular
 function compartilhavel(e){return !e.exemplo&&(e.criado||0)>=SYNC_CORTE&&!vazio(e);}
-function conteudoE(e,semAutor){const o={};Object.keys(e).forEach(k=>{if(!["_h","_hv","_base","_bt","status","atualizado","alteradoPor","enviadoPC"].includes(k)&&!(semAutor&&k==="autor"))o[k]=e[k];});return JSON.stringify(o);}
+function conteudoE(e,semAutor){const o={};Object.keys(e).forEach(k=>{if(!["_h","_hv","_base","_bt","status","atualizado","alteradoPor","enviadoPC","foiAoPC","recusado"].includes(k)&&!(semAutor&&k==="autor"))o[k]=e[k];});return JSON.stringify(o);}
 // o autor é gravado pelo Google ("adm" = Takashi): não conta como alteração
 function hashE(e){const t=conteudoE(e,true);let h=5381;for(let i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))|0;return String(h);}
 // _base = o ensaio como estava na planilha da última vez; diferente disso = alteração feita aqui que ainda não subiu
@@ -1482,19 +1544,20 @@ function aplicarSync(j){
   (j.itens||[]).forEach(o=>{
     const i=DB.ensaios.findIndex(y=>y.id===o.id),loc=i>=0?DB.ensaios[i]:null;
     if(o.apagado){if(loc){DB.ensaios.splice(i,1);mudou=true;if(tela.arg===o.id){toast("Este ensaio foi apagado em outro celular");tela={nome:"lista"};abertoMudou=true;}}return;}
-    const n=Object.assign({},o);delete n.enviadoPC;
+    if(o.recusado)toast(o.recusado);
+    const n=Object.assign({},o);delete n.enviadoPC;delete n.recusado;n.foiAoPC=!!o.foiAoPC;
     const nBase=conteudoE(n,true);
     if(!loc){n.status=o.enviadoPC?"exportado":"rascunho";n._base=nBase;n._bt=o.atualizado;n._hv=hashE(n);DB.ensaios.push(n);mudou=true;return;}
     const antes=conteudoE(loc,true)+loc.status,status=o.enviadoPC?"exportado":(loc.status==="alterado"||loc.status==="exportado"?loc.status:"rascunho");
-    if(!sujo(loc)||conteudoE(loc,true)===nBase){substituir(loc,n);}
+    if(o.recusado||!sujo(loc)||conteudoE(loc,true)===nBase){substituir(loc,n);}
     else{
       // alteração dos dois lados: junta campo por campo
       const base=loc._base?JSON.parse(loc._base):undefined,mine=JSON.parse(conteudoE(loc,true)),theirs=JSON.parse(nBase);
       const r=mesclar(base,mine,theirs,(loc.atualizado||0)>(o.atualizado||0));
       const at=loc.atualizado;substituir(loc,Object.assign(r,{autor:n.autor,atualizado:Math.max(at||0,o.atualizado||0),alteradoPor:n.alteradoPor}));
     }
-    loc.status=status;loc._base=nBase;loc._bt=o.atualizado;loc._hv=hashE(loc);
-    if(conteudoE(loc,true)+loc.status!==antes){mudou=true;if(tela.arg===o.id){abertoMudou=true;if(o.alteradoPor&&o.alteradoPor!==j.quem)toast("Atualizado por "+o.alteradoPor);}}
+    loc.foiAoPC=!!o.foiAoPC;loc.status=status;loc._base=nBase;loc._bt=o.atualizado;loc._hv=hashE(loc);
+    if(conteudoE(loc,true)+loc.status!==antes){mudou=true;if(tela.arg===o.id){abertoMudou=true;if(o.alteradoPor&&o.alteradoPor!==j.quem&&!o.recusado)toast("Atualizado por "+nomePessoa(o.alteradoPor));}}
   });
   return {mudou,abertoMudou};
 }
@@ -1511,7 +1574,7 @@ async function sincronizar(avisar){
   try{
     // 1º) traz o que os outros celulares mudaram e junta com o que foi digitado aqui
     let j=await chamarSync(c,[]);if(erro(j))return;
-    DB.syncErro="";DB.quem=j.quem;DB.syncSeq=j.seq;
+    DB.syncErro="";DB.quem=j.quem;DB.syncSeq=j.seq;DB.adm=j.adm;
     let r1=aplicarSync(j);
     // 2º) sobe só o que foi alterado neste celular (já juntado)
     const enviados={};
@@ -1535,6 +1598,40 @@ async function sincronizar(avisar){
     if(avisar)toast("Sincronizado");
   }catch(err){if(avisar)toast("Sem internet ou sem resposta do Google");}
   finally{sincronizando=false;if(syncDeNovo){syncDeNovo=false;agendarSync();}}
+}
+/* ===== Lixeira: ensaios apagados ficam na planilha (aba LIXEIRA) e podem voltar ===== */
+let lixo=null;
+async function chamarGoogle(corpo){const c=envioCfg();
+  const r=await fetch(c.url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},redirect:"follow",body:JSON.stringify(Object.assign({chave:c.chave},corpo))});
+  return r.json();}
+async function carregarLixeira(){
+  const c=envioCfg();if(!garantirSenha(c,true)){lixo={erro:"sem senha"};render();return;}
+  try{const j=await chamarGoogle({acao:"lixeira"});
+    lixo=j&&j.ok&&Array.isArray(j.itens)?{itens:j.itens}:{erro:/acao|sync|conteudo|JSON|Unexpected/i.test(j&&j.erro||"")||(j&&j.ok)?"o código do Google ainda é o antigo (falta colar o novo)":(j&&j.erro||"erro")};}
+  catch(e){lixo={erro:"sem internet ou sem resposta do Google"};}
+  if(tela.nome==="lixeira")render();}
+function telaLixeira(){
+  $("#titulo").textContent="Lixeira";setBar(null);
+  if(!lixo){$("#app").innerHTML=`<p class="note">Buscando os ensaios apagados...</p>`;carregarLixeira();return;}
+  const L=(lixo.itens||[]).slice().sort((a,b)=>String(b.apagadoEm||"").localeCompare(String(a.apagadoEm||"")));
+  $("#app").innerHTML=`<p class="note">Ensaio apagado não some: fica guardado aqui e na aba LIXEIRA da planilha ENSAIOS APP. ${souAdm()?"Você pode restaurar qualquer um.":"Você vê e restaura os que você apagou."}</p>
+    ${lixo.erro?`<div class="card"><b>Não consegui abrir a lixeira:</b> ${esc(lixo.erro)}</div>`:""}
+    <div class="list">${L.length?L.map(x=>`<div class="card" style="gap:6px"><b>${esc(rotTag(x))} · ${esc(x.rua||"")} (${dataBR(x.data)})</b>
+      <span class="note">Criado por ${esc(nomePessoa(x.autor)||"?")} · apagado por ${esc(nomePessoa(x.apagadoPor)||"?")}${x.apagadoEm?" em "+new Date(x.apagadoEm).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}):""}${x.enviado?" · já tinha ido para o PC":""}</span>
+      <div><button class="btn small" type="button" data-rest="${esc(x.id)}">Restaurar</button></div></div>`).join(""):(lixo.erro?"":`<div class="empty">A lixeira está vazia.</div>`)}</div>
+    <div><button class="btn small" type="button" id="lixoAtu">Atualizar</button></div>`;
+  $("#lixoAtu").onclick=()=>{lixo=null;render();};
+  document.querySelectorAll("[data-rest]").forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent="Restaurando...";
+    try{const j=await chamarGoogle({acao:"restaurar",id:b.dataset.rest});
+      if(j&&j.ok){toast("Restaurado: volta para a lista de todos");DB.apagados=(DB.apagados||[]).filter(t=>t.id!==b.dataset.rest);lixo=null;await sincronizar(false);render();}
+      else{toast("Não restaurou: "+(j&&j.erro||"erro"));b.disabled=false;b.textContent="Restaurar";}}
+    catch(e){toast("Sem internet ou sem resposta do Google");b.disabled=false;b.textContent="Restaurar";}});
+}
+function blocoPedidos(){
+  if(!souAdm())return "";const L=DB.ensaios.filter(e=>e.pedido&&!e.exemplo);if(!L.length)return "";
+  return `<div class="card" style="gap:6px;border-color:var(--warn,#b54708)"><b>✋ Pedidos de correção (${L.length})</b>
+    ${L.map(e=>`<button class="btn small" type="button" data-pedido="${esc(e.id)}" style="text-align:left;white-space:normal">${esc(rotTag(e))} · ${esc(e.rua||e.local||"")} — ${esc(nomePessoa(e.pedido.quem))}: “${esc(e.pedido.motivo)}”</button>`).join("")}
+    <span class="note">Toque para abrir e liberar ou recusar.</span></div>`;
 }
 function blocoSync(){
   const c=envioCfg();if(!c.url)return "";
