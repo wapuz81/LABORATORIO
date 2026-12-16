@@ -6,7 +6,6 @@
 // SENHAS: cada pessoa do campo tem a sua, no arquivo "SENHAS ENVIO.txt" da pasta do lançador
 // (a pasta acima da ENTRADA), uma linha por pessoa no formato   Nome;senha
 // Para cortar o acesso de alguém, apague a linha dela. Não precisa reimplantar.
-// Quem tem ;ALTERA no fim da linha (ex.: Paulo Henrique;Esteio1;ALTERA) corrige qualquer ensaio, mesmo já enviado.
 // A CHAVE abaixo é a do administrador e vale sempre.
 // PROTEÇÃO (16/12): só quem criou o ensaio altera/apaga, e só até ele ir para o PC; o administrador (CHAVE ou nome
 // da lista ADMINS) mexe em tudo. Alterações de ensaio concluído vão para a aba HISTÓRICO e apagar manda para a aba
@@ -21,7 +20,6 @@ var ARQ_SENHAS = 'SENHAS ENVIO.txt';
 var PLANILHA_PARAMETROS = 'COLE_AQUI_O_ID_DA_PLANILHA_PARAMETROS';
 var PASTA_COPIA_PARAMETROS = 'PARAMETROS';
 
-var ALTERA_TUDO = {};   // preenchido por quemEnviou: nome -> true quando a linha tem ;ALTERA
 function quemEnviou(senha) {
   senha = String(senha || '').trim();
   if (!senha) return null;
@@ -33,14 +31,10 @@ function quemEnviou(senha) {
   var linhas = arqs.next().getBlob().getDataAsString('UTF-8').split(/\r?\n/);
   for (var i = 0; i < linhas.length; i++) {
     var p = linhas[i].split(';');
-    if (p.length >= 2 && p[0].trim() && p[1].trim() === senha) {
-      if (p.slice(2).some(function (x) { return /^\s*altera\s*$/i.test(x); })) ALTERA_TUDO[p[0].trim()] = true;
-      return p[0].trim();
-    }
+    if (p.length >= 2 && p[0].trim() && p[1].trim() === senha) return p[0].trim();
   }
   return null;
 }
-function podeAlterarTudo(quem) { return ehAdm(quem) || !!ALTERA_TUDO[quem]; }
 
 function doPost(e) {
   try {
@@ -214,7 +208,7 @@ function sincronizar(d, quem) {
   var lock = LockService.getScriptLock(); lock.waitLock(25000);
   try {
     var sh = planilhaEnsaios(), ss = sh.getParent(), pr = PropertiesService.getScriptProperties();
-    var adm = ehAdm(quem), altera = podeAlterarTudo(quem), agora = new Date(), hist = [];
+    var adm = ehAdm(quem), agora = new Date(), hist = [];
     var seq = Number(pr.getProperty('SEQ') || 0);
     var n = sh.getLastRow(), linhas = n > 1 ? sh.getRange(2, 1, n - 1, COLS.length).getValues() : [];
     var porId = {}; linhas.forEach(function (l, i) { if (l[0]) porId[l[0]] = i; });
@@ -232,8 +226,8 @@ function sincronizar(d, quem) {
       if (antigo) {
         var motivo = '';
         if (atual[9] === 'apagado') motivo = 'está na lixeira';
-        else if (it.apagado ? !adm && !mesmoAutor(antigo.autor, quem) : !altera && !mesmoAutor(antigo.autor, quem)) motivo = 'só ' + (antigo.autor === 'adm' ? ADMINS[0] : antigo.autor) + ' (quem criou) ou o Takashi pode ' + (it.apagado ? 'apagar' : 'alterar');
-        else if ((it.apagado ? !adm : !altera) && String(atual[10] || '')) motivo = 'já foi enviado ao PC; só o Takashi pode ' + (it.apagado ? 'apagar' : 'alterar');
+        else if (!adm && !mesmoAutor(antigo.autor, quem)) motivo = 'só ' + (antigo.autor === 'adm' ? ADMINS[0] : antigo.autor) + ' (quem criou) ou o administrador pode alterar';
+        else if (!adm && String(atual[10] || '')) motivo = 'já foi enviado ao PC; só o administrador pode alterar';
         if (motivo) { recusados.push({ id: it.id, motivo: (it.apagado ? 'Não apagou: ' : 'Alteração recusada: ') + motivo }); return; }
       }
       var o = it.apagado ? antigo : it.dados;
@@ -290,7 +284,7 @@ function sincronizar(d, quem) {
       if (volta[l[0]]) o.recusado = volta[l[0]];
       mudados.push(o);
     });
-    return { ok: true, quem: quem, adm: adm, altera: altera, seq: seq, itens: mudados, renumerados: renumerados, recusados: recusados };
+    return { ok: true, quem: quem, adm: adm, seq: seq, itens: mudados, renumerados: renumerados, recusados: recusados };
   } finally { lock.releaseLock(); }
 }
 // ---------- Lixeira: listar e restaurar (POST {acao:'lixeira'} / {acao:'restaurar', id}) ----------
