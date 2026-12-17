@@ -68,6 +68,11 @@ input.num{font-variant-numeric:tabular-nums;text-align:right}
 .chip.bad{background:var(--bad-soft);color:var(--bad)}
 .chip.warn{background:var(--warn-soft);color:var(--warn)}
 .chip.neutral{background:var(--sunk);color:var(--muted)}
+table.romp{width:100%;border-collapse:collapse;margin-bottom:10px;text-align:center}
+table.romp th,table.romp td{border:1px solid var(--line,#ccc);padding:4px;white-space:nowrap}
+table.romp tr>th:first-child{width:3.2em}
+table.romp tr.dt td{font-size:12px;color:var(--muted,#666)}
+table.romp input{width:100%;text-align:center;font-size:18px}
 .calc{background:var(--calc);border-radius:8px;padding:10px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;font-variant-numeric:tabular-nums}
 @media (min-width:560px){.calc{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .calc div{display:flex;flex-direction:column;font-size:12px;color:var(--muted)}
@@ -194,7 +199,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "58 (17/12)";
+const VERSAO_APP = "59 (17/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -1005,12 +1010,15 @@ function telaConc(id){
       ${campo("c_moldador","Moldador",e.moldador)}
     </div><div class="calc" id="concCalc"></div></section>
     <h2>Rompimentos <span class="u">(MPa)</span></h2>
-    <section class="card"><div class="grid g2">
-      ${[["r7a","7 dias – CP 1"],["r7b","7 dias – CP 2"],["r28a","28 dias – CP 1"],["r28b","28 dias – CP 2"]].map(([k,r])=>`<label class="f">${r}<input id="c_${k}" class="num" inputmode="decimal" data-pos-envio="1" value="${esc(e[k]||"")}"></label>`).join("")}
-    </div><div class="calc" id="rompCalc"></div>
-    <p class="note">7 dias: os dois CPs ≥ 65% do fck. 28 dias: os dois CPs ≥ fck. Se um CP falhar, reprova. Pode preencher depois do envio ao PC.</p></section>
+    <section class="card"><table class="romp">
+      <tr><th></th><th>7</th><th>28</th></tr>
+      <tr class="dt"><td></td><td>${e.data?dataBR(dataMais(e.data,7)):"–"}</td><td>${e.data?dataBR(dataMais(e.data,28)):"–"}</td></tr>
+      ${[["CP 1","r7a","r28a"],["CP 2","r7b","r28b"]].map(([cp,a,b])=>`<tr><th>${cp}</th>${[a,b].map(k=>`<td><input id="c_${k}" class="num" inputmode="numeric" data-mpa="1" data-pos-envio="1" aria-label="${k.startsWith("r7")?"7":"28"} dias ${cp}" placeholder="00,00" value="${esc(e[k]||"")}"></td>`).join("")}</tr>`).join("")}
+    </table><div class="calc" id="rompCalc"></div>
+    <p class="note">Digite só os números: 2140 vira 21,40. 7 dias: os dois CPs ≥ 65% do fck. 28 dias: os dois CPs ≥ fck. Se um CP falhar, reprova. Pode preencher depois do envio ao PC.</p></section>
     ${rodapeEnsaio(e)}`;
   const campos=["registro","data","local","rua","estrutura","elemTipo","estDe","estAte","elemCompl","traco","concreteira","fck","cimento","slumpEsp","tolSlump","lancamento",...DOSAGEM.map(([k])=>k),"slump","cps","idades","nf","placa","volume","acumulado","hDosagem","hChegada","hInicio","hTermino","moldador","r7a","r7b","r28a","r28b"];
+  document.querySelectorAll("input[data-mpa]").forEach(mascaraMPa);
   campos.forEach(k=>{const el=$("#c_"+k);if(!el)return;el.addEventListener(el.tagName==="SELECT"?"change":"input",()=>{e[k]=el.value;tocou(e);
     if(k==="traco"){const t=DB.cad.tracos.find(x=>x.nome===el.value);if(t){e.concreteira=t.concreteira;e.fck=fmtIn(t.fck);e.cimento=t.cimento;e.slumpEsp=fmtIn(t.slump);e.tolSlump=fmtIn(t.tolSlump);
       DOSAGEM.forEach(([x])=>{if(x!=="dAgua")e[x]=t[x]||"";});
@@ -1028,6 +1036,10 @@ function telaConc(id){
 // rompimentos: 7 d = os dois CPs ≥ 65% do fck; 28 d = os dois ≥ fck (regra do Takashi: se um CP falhar, reprova)
 function dataMais(d,n){if(!d)return "";const t=new Date(d+"T12:00:00");if(isNaN(t))return "";t.setDate(t.getDate()+n);return t.toISOString().slice(0,10);}
 function hojeISO(){const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+// resultado de rompimento sem digitar vírgula: 2140 -> 21,40 (quem digitar vírgula ou ponto escreve livre)
+function mascaraMPa(el){let livre=/[.,]/.test(el.value)&&!/^\d+,\d\d$/.test(el.value);
+  el.addEventListener("input",ev=>{if(ev.data&&/[.,]/.test(ev.data))livre=true;if(!el.value)livre=false;if(livre)return;
+    const d=el.value.replace(/\D/g,"").replace(/^0+(?=\d{3})/,"").slice(0,5);el.value=d.length>2?d.slice(0,-2)+","+d.slice(-2):d;},true);}
 function calcRomp(e){const fck=num(e.fck);
   const um=(a,b,pct,dias)=>{const va=num(e[a]),vb=num(e[b]),min=ok(fck)?Math.round(fck*pct*100)/100:NaN,vs=[va,vb].filter(ok);
     let r=null;if(ok(min)&&vs.length){if(vs.some(v=>v<min-1e-9))r=false;else if(vs.length===2)r=true;}
