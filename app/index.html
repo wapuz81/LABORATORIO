@@ -191,7 +191,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "49 (16/12)";
+const VERSAO_APP = "50 (17/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -748,9 +748,9 @@ function desenharFuros(e){
         <label class="f">Estaca<input data-k="estaca" value="${esc(f.estaca)}" placeholder="807+00" inputmode="text"></label>
         <label class="f">Altura da camada <span class="u">(cm)</span><input data-k="altura" class="num" inputmode="decimal" value="${esc(f.altura)}"></label>
         <div class="full"><div class="seg" role="group" aria-label="Posição do furo">${["LE","Eixo","LD"].map(p=>`<button type="button" data-pos="${p}" aria-pressed="${f.posicao===p}">${p}</button>`).join("")}</div></div>
-        <label class="f">Frasco antes <span class="u">(g)</span><input data-k="antes" class="num" inputmode="decimal" value="${esc(f.antes)}"></label>
-        <label class="f">Frasco depois <span class="u">(g)</span><input data-k="depois" class="num" inputmode="decimal" value="${esc(f.depois)}"></label>
-        <label class="f">Material retirado <span class="u">(g)</span><input data-k="material" class="num" inputmode="decimal" value="${esc(f.material)}"></label>
+        <label class="f">Peso frasco antes <span class="u">(g)</span><input data-k="antes" class="num" inputmode="decimal" value="${esc(f.antes)}"></label>
+        <label class="f">Peso frasco depois <span class="u">(g)</span><input data-k="depois" class="num" inputmode="decimal" value="${esc(f.depois)}"></label>
+        <label class="f">Solo úmido <span class="u">(g)</span><input data-k="material" class="num" inputmode="decimal" value="${esc(f.material)}"></label>
         <label class="f">Retido na 3/4" <span class="u">(g, se houver)</span><input data-k="retido" class="num" inputmode="decimal" value="${esc(f.retido)}"></label>
         <label class="f">Umidade de campo <span class="u">(%)</span><input data-k="umidade" class="num" inputmode="decimal" value="${esc(f.umidade)}"></label>
         <details class="full"${f.p1||f.p2||f.tara?" open":""}><summary class="note">Umidade pela frigideira (opcional: o app calcula a umidade)</summary>
