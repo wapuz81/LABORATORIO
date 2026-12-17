@@ -194,7 +194,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "57 (17/12)";
+const VERSAO_APP = "58 (17/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -617,7 +617,7 @@ function situacao(e){
   }
 }
 function telaLista(){
-  $("#titulo").textContent="Ensaios de Campo";
+  $("#titulo").innerHTML=`Ensaios de Campo <span style="font-size:.7em;font-weight:400;opacity:.85;white-space:nowrap">${new Date().toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit",year:"numeric"})}</span>`;
   const ens=DB.ensaios.slice().sort((a,b)=>(b.data||"").localeCompare(a.data||"")||b.criado-a.criado)
     .filter(e=>filtro==="todos"||(filtro==="pend"?e.status!=="exportado":e.tipo===filtro));
   const pend=DB.ensaios.filter(e=>e.status!=="exportado"&&!e.exemplo).length;
