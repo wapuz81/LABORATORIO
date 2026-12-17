@@ -76,6 +76,7 @@ input.num{font-variant-numeric:tabular-nums;text-align:right}
 .item{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;gap:12px;align-items:center;cursor:pointer;text-align:left;font:inherit;color:inherit;width:100%}
 .itemrow{display:flex;gap:8px;align-items:stretch}.itemrow .item{flex:1;min-width:0}.rmitem{flex:none;min-width:44px;padding:0 10px}
 .tagcol{display:flex;flex-direction:column;align-items:center;gap:3px;flex:none;max-width:96px}
+.tagcol .tipo{font-size:11px;font-weight:700;color:var(--muted);text-align:center;line-height:1.2;text-transform:uppercase;letter-spacing:.02em}
 .tagcol .quem{font-size:11px;color:var(--muted);text-align:center;line-height:1.2;overflow-wrap:anywhere}
 .item .tag{font-family:var(--mono);font-size:13px;background:var(--sunk);border-radius:6px;padding:4px 6px;white-space:nowrap}
 .item .main{flex:1;min-width:0}
@@ -191,7 +192,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "53 (17/12)";
+const VERSAO_APP = "54 (17/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -508,6 +509,7 @@ function novo(tipo){
 }
 const TELA={densidade:"dens",benkelman:"benk",taxa:"taxa",concreto:"conc",betume:"betu",cimento:"cim"};
 const TAG={densidade:"DENS",benkelman:"VIGA",taxa:"TAXA",concreto:"CONC",betume:"BETUME",cimento:"CIM"};
+function nomeTipo(e){return e.tipo==="cimento"?(e.servico==="BGTC"?"BGTC":"Taxa de cimento"):e.tipo==="taxa"?(e.material==="RR-1C"?"Pintura RR-1C":"Imprimação EAI"):({densidade:"Densidade in situ",benkelman:"Viga Benkelman",concreto:"Concreto",betume:"Teor de betume"})[e.tipo]||e.tipo;}
 function rotTag(e){return e.tipo==="concreto"?"SÉRIE "+(e.registro||"?"):tagDe(e)+" R"+(e.registro||"?");}
 function tagDe(e){return e.tipo==="cimento"?(e.servico==="BGTC"?"BGTC":"CIM"):e.tipo==="taxa"?(e.material==="RR-1C"?"RR1C":"EAI"):e.tipo==="concreto"?"SÉRIE":TAG[e.tipo];}
 function novaBandeja(c,u){return {estaca:"",posicao:u?u.posicao:"Eixo",temp:u?u.temp:"",bandeja:"",total:"",area:u?u.area:fmtIn(c.areaBandeja)};}
@@ -640,7 +642,7 @@ function telaLista(){
         ${confirmando==="lista:"+e.id?`<div class="confirm"><b>Apagar ${rotTag(e)} · ${esc(e.rua||e.local||"")} (${dataBR(e.data)})?</b><span class="note">${e.exemplo?"É só um exemplo do app.":compartilhavel(e)?"Ele sai de todos os celulares e vai para a Lixeira (dá para restaurar).":"Se ainda não foi para o PC, os dados se perdem."}</span>
           <div class="row"><button class="btn danger" type="button" data-apsim="${e.id}">Apagar</button><button class="btn" type="button" data-apnao="1">Cancelar</button></div></div>`:""}
         <div class="itemrow"><button class="item" type="button" data-id="${e.id}">
-          <span class="tagcol"><span class="tag">${rotTag(e)}</span><span class="quem">${e.exemplo?"exemplo":quemFez(e)?esc(quemFez(e)):"sem nome"}</span></span>
+          <span class="tagcol"><span class="tipo">${esc(nomeTipo(e))}</span><span class="tag">${rotTag(e)}</span><span class="quem">${e.exemplo?"exemplo":quemFez(e)?esc(quemFez(e)):"sem nome"}</span></span>
           <span class="main"><span class="t">${esc(e.tipo==="concreto"?(e.local||e.rua||"Local não informado"):(e.rua||"Rua não informada"))}${e.exemplo?' <span class="chip warn">EXEMPLO</span>':""}</span>
             <span class="s" style="display:block">${dataBR(e.data)} · ${e.tipo==="concreto"?esc((e.estrutura||"")+" "+(e.elemento||"")):(e.tipo==="betume"?"Faixa "+esc(e.faixa||"?"):esc(e.material||"material?"))+" · "+esc(e.camada||"camada?")}${e.status==="exportado"?" · no PC":(e.concluido?" · concluído":"")}${sujo(e)?" · ⟳ não sincronizado":""}${soNesteCelular?" · 📱 só neste celular":""}</span>
             <span class="chip ${s.cls}" style="display:inline-block;margin-top:4px;white-space:normal">${s.t}</span></span>
