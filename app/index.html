@@ -191,7 +191,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "51 (17/12)";
+const VERSAO_APP = "52 (17/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -785,7 +785,7 @@ function desenharFuros(e){
         <label class="f">Umidade de campo <span class="u">(%)</span><input data-k="umidade" class="num" inputmode="decimal" value="${esc(f.umidade)}"></label>
         <details class="full"${f.p1||f.p2||f.tara?" open":""}><summary class="note">Umidade pela frigideira (opcional: o app calcula a umidade)</summary>
           <div class="grid g3" style="margin-top:8px">
-            <label class="f">Solo úmido retirado + frigideira <span class="u">(g)</span><input data-k="p1" class="num" inputmode="decimal" value="${esc(f.p1)}"></label>
+            <label class="f">Solo úmido + frigideira <span class="u">(g)</span><input data-k="p1" class="num" inputmode="decimal" value="${esc(f.p1)}"></label>
             <label class="f">Solo seco + frigideira <span class="u">(g)</span><input data-k="p2" class="num" inputmode="decimal" value="${esc(f.p2)}"></label>
             <label class="f">Tara da frigideira <span class="u">(g)</span><input data-k="tara" class="num" inputmode="decimal" value="${esc(f.tara)}"></label>
           </div>
