@@ -579,6 +579,26 @@ function FormulasDe($ws, $linhaRef, $nova) {
 function NumOuTexto($t) { $d = 0.0; if ([double]::TryParse(($t -replace ',', '.'), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d)) { return $d } else { return $t } }
 function LimpaDados($ws, $linha, $colunas) { foreach ($c in $colunas) { $cel = $ws.Range("$c$linha"); if (-not $cel.HasFormula) { $cel.ClearContents() | Out-Null } } }
 function MaterialResumo($m) { $x = MapaCfg "materialNoResumo" $m; if ($x) { return $x } else { return $m } }
+# material + procedência: se a Proj. Exec. tem uma linha do mesmo material com essa procedência (ex. "Moledo Extrabel" / Extrabel Minérios),
+# usa o nome dessa linha, para a ótima e o ISC saírem do projeto certo
+function MaterialResumoE($e, $wb) {
+  $m = MaterialResumo $e.material
+  $p = "$($e.procedencia)".Trim().ToLower()
+  if (-not $p -or -not $wb) { return $m }
+  try {
+    $pe = $wb.Worksheets.Item("Proj. Exec.")
+    $achou = $null; $mesmoNome = $false
+    for ($l = 3; $l -le 22; $l++) {
+      $a = "$($pe.Range("A$l").Value2)".Trim(); $b = "$($pe.Range("B$l").Value2)".Trim().ToLower()
+      if (-not $a) { continue }
+      if ($a.ToLower() -eq "$m".ToLower() -and $b -eq $p) { $mesmoNome = $true; break }
+      if ($a.ToLower().StartsWith("$m".ToLower()) -and $b -eq $p -and -not $achou) { $achou = $a }
+    }
+    if ($mesmoNome) { return $m }
+    if ($achou) { return $achou }
+  } catch {}
+  return $m
+}
 
 $lancados = @()
 $enviarMes = New-Object System.Collections.ArrayList   # abas novas para a pasta do mês (002.3 - LABORATORIO)
@@ -617,7 +637,7 @@ try {
         Escreve $ws "I4" ("$($e.empreiteira)".ToUpper())
         Escreve $ws "I5" ("$($e.material)".ToUpper())
         Escreve $ws "R2" $e.otima
-        Escreve $ws "R3" $e.densReal
+        Escreve $ws "R3" $(if ($null -ne $e.densReal -and "$($e.densReal)" -ne "") { $e.densReal } else { $e.densLab })   # sem dens. real: usa a máx. (só divide o retido, que é 0)
         Escreve $ws "R4" $e.areiaCone
         Escreve $ws "R5" $e.densAreia
         $l = 10
@@ -654,7 +674,7 @@ try {
           Escreve $wr "B$r" (DataOA $e.data)
           Escreve $wr "C$r" (Rua $e)
           Escreve $wr "D$r" ($f.estaca)
-          Escreve $wr "E$r" (MaterialResumo $e.material)
+          Escreve $wr "E$r" (MaterialResumoE $e $wbRes)
           Escreve $wr "F$r" ($e.procedencia)
           Escreve $wr "G$r" ($e.camada)
           Escreve $wr "H$r" (@{ "LE" = "Esquerdo"; "Eixo" = "Eixo"; "LD" = "Direito" }[$f.posicao])
@@ -1043,13 +1063,16 @@ try {
         $nosso = if ($ant) { "$($ant.$k)" } else { "" }
         if ($null -eq $rp.$k -or "$($rp.$k)" -eq "") {
           # apagado no app: limpa só o que o próprio lançador gravou (valor digitado à mão fica)
-          if ($nosso -eq "" -or $null -eq $at -or "$at" -eq "") { continue }
-          if (($at -is [double]) -and [math]::Abs($at - [double]$nosso) -lt 0.005) {
-            $cel.MergeArea.ClearContents() | Out-Null
-            if ($ws) { $cf = $ws.Range($ROMP[$k][1]); $vf = $cf.Value2; if (($vf -is [double]) -and [math]::Abs($vf - [double]$nosso) -lt 0.005) { $cf.MergeArea.ClearContents() | Out-Null } }
-            $feitos += "$k apagado"; $escritos[$k] = ""
-          }
-          else { $avisos += "$k (apagado no app, mas o Resumo $($ROMP[$k][0])$r tem '$at' digitado à mão)" }
+          if ($nosso -eq "") { continue }
+          # Resumo e ficha conferidos cada um por si (um pode ter ficado para trás numa rodada que deu erro)
+          $resVazio = ($null -eq $at -or "$at" -eq "")
+          $resNosso = ($at -is [double]) -and [math]::Abs($at - [double]$nosso) -lt 0.005
+          if (-not $resVazio -and -not $resNosso) { $avisos += "$k (apagado no app, mas o Resumo $($ROMP[$k][0])$r tem '$at' digitado à mão)"; continue }
+          $apagou = $false
+          if ($resNosso) { $cel.MergeArea.ClearContents() | Out-Null; $apagou = $true }
+          if ($ws) { $cf = $ws.Range($ROMP[$k][1]); $vf = $cf.Value2; if (($vf -is [double]) -and [math]::Abs($vf - [double]$nosso) -lt 0.005) { $cf.MergeArea.ClearContents() | Out-Null; $apagou = $true } }
+          if ($apagou) { $feitos += "$k apagado" }
+          $escritos[$k] = ""
           continue
         }
         $v = [math]::Round([double]$rp.$k, 2)
