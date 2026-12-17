@@ -191,7 +191,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "52 (17/12)";
+const VERSAO_APP = "53 (17/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -574,9 +574,17 @@ function situacao(e){
     const rp=calcRomp(e);
     if(rp.d28.ok===false)return {cls:"bad",t:"28 d REPROVADO"};
     if(rp.d28.ok===true)return {cls:"ok",t:"28 d APROVADO"};
-    if(rp.d7.ok===false)return {cls:"bad",t:"7 d REPROVADO · aguardando 28 d"};
+    // próximo rompimento: data em que completa 7/28 dias (pedido do Takashi 17/12)
+    const hj=hojeISO(),quando=(x,d)=>!x.data?{w:false,t:"romper "+d+" d"}:x.data>hj?{w:false,t:"romper "+d+" d em "+dataBR(x.data).slice(0,5)+" – preencher nessa data"}:x.data===hj?{w:true,t:"romper "+d+" d HOJE"}:{w:true,t:d+" d ATRASADO – era "+dataBR(x.data).slice(0,5)};
+    if(rp.d7.ok===false){const q=quando(rp.d28,28);return {cls:"bad",t:"7 d REPROVADO · "+q.t};}
     if(!ok(num(e.slump))) return {cls:"neutral",t:"sem slump"};
-    return c.slumpOk===false?{cls:"bad",t:"slump fora"}:c.fckOk===false?{cls:"bad",t:"fck abaixo da OAE"}:c.acOk===false?{cls:"warn",t:"a/c acima da OAE"}:c.tempoOk===false?{cls:"warn",t:"tempo > "+fmtMin(c.lim)}:{cls:"ok",t:rp.d7.ok===true?"7 d aprovado · aguardando 28 d":"slump ok"};
+    if(c.slumpOk===false)return {cls:"bad",t:"slump fora"};
+    if(c.fckOk===false)return {cls:"bad",t:"fck abaixo da OAE"};
+    if(c.acOk===false)return {cls:"warn",t:"a/c acima da OAE"};
+    if(c.tempoOk===false)return {cls:"warn",t:"tempo > "+fmtMin(c.lim)};
+    if(rp.d7.ok===true){const q=quando(rp.d28,28);return {cls:q.w?"warn":"ok",t:"7 d aprovado · "+q.t};}
+    const q=quando(rp.d7,7);q.t=q.t.charAt(0).toUpperCase()+q.t.slice(1);
+    return {cls:q.w?"warn":"ok",t:q.t};
   } else if(e.tipo==="taxa"){
     const cs=(e.bandejas||[]).map(b=>calcBandeja(e,b)).filter(c=>ok(c.taxa));
     if(!cs.length) return {cls:"neutral",t:"sem leitura"};
@@ -1014,12 +1022,13 @@ function telaConc(id){
 }
 // rompimentos: 7 d = os dois CPs ≥ 65% do fck; 28 d = os dois ≥ fck (regra do Takashi: se um CP falhar, reprova)
 function dataMais(d,n){if(!d)return "";const t=new Date(d+"T12:00:00");if(isNaN(t))return "";t.setDate(t.getDate()+n);return t.toISOString().slice(0,10);}
+function hojeISO(){const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
 function calcRomp(e){const fck=num(e.fck);
   const um=(a,b,pct,dias)=>{const va=num(e[a]),vb=num(e[b]),min=ok(fck)?Math.round(fck*pct*100)/100:NaN,vs=[va,vb].filter(ok);
     let r=null;if(ok(min)&&vs.length){if(vs.some(v=>v<min-1e-9))r=false;else if(vs.length===2)r=true;}
     return {a:va,b:vb,min,ok:r,data:dataMais(e.data,dias)};};
   return {d7:um("r7a","r7b",0.65,7),d28:um("r28a","r28b",1,28)};}
-function atualizarRomp(e){const el=$("#rompCalc");if(!el)return;const rp=calcRomp(e),hj=new Date().toISOString().slice(0,10);
+function atualizarRomp(e){const el=$("#rompCalc");if(!el)return;const rp=calcRomp(e),hj=hojeISO();
   const lin=(d,rot,x)=>{const ch=x.ok==null?'<span class="chip neutral">'+(x.data&&x.data>hj&&!ok(x.a)&&!ok(x.b)?"aguardando":"–")+'</span>':`<span class="chip ${x.ok?"ok":"bad"}">${x.ok?"APROVADO":"REPROVADO"}</span>`;
     return `<div>${rot} <span style="font-size:12px;font-weight:400">(${x.data?dataBR(x.data):"sem data"})</span><b>${[x.a,x.b].map(v=>ok(v)?fmt(v,1):"–").join(" / ")} <span style="font-size:12px;font-weight:400">(mín. ${ok(x.min)?fmt(x.min,1):"?"})</span> ${ch}</b></div>`;};
   el.innerHTML=lin(7,"7 dias",rp.d7)+lin(28,"28 dias",rp.d28)+(ok(num(e.fck))?"":'<p class="note" style="grid-column:1/-1">Escolha o traço (fck) para conferir.</p>');}
