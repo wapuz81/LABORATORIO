@@ -1045,8 +1045,8 @@ try {
           # apagado no app: limpa só o que o próprio lançador gravou (valor digitado à mão fica)
           if ($nosso -eq "" -or $null -eq $at -or "$at" -eq "") { continue }
           if (($at -is [double]) -and [math]::Abs($at - [double]$nosso) -lt 0.005) {
-            $cel.ClearContents() | Out-Null
-            if ($ws) { $cf = $ws.Range($ROMP[$k][1]); $vf = $cf.Value2; if (($vf -is [double]) -and [math]::Abs($vf - [double]$nosso) -lt 0.005) { $cf.ClearContents() | Out-Null } }
+            $cel.MergeArea.ClearContents() | Out-Null
+            if ($ws) { $cf = $ws.Range($ROMP[$k][1]); $vf = $cf.Value2; if (($vf -is [double]) -and [math]::Abs($vf - [double]$nosso) -lt 0.005) { $cf.MergeArea.ClearContents() | Out-Null } }
             $feitos += "$k apagado"; $escritos[$k] = ""
           }
           else { $avisos += "$k (apagado no app, mas o Resumo $($ROMP[$k][0])$r tem '$at' digitado à mão)" }
