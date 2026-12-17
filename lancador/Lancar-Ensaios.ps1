@@ -53,7 +53,8 @@ foreach ($j in $jsons) {
   if ($pac.app -ne "ensaios-campo-trincheira") { Log "ERRO arquivo não é do app Ensaios de Campo: $($j.Name)"; $comErro[$j.Name] = $true; continue }
   foreach ($e in $pac.ensaios) {
     # rompimentos 7/28 dias (concreto): chegam depois do envio, no mesmo ensaio; vale o envio mais novo
-    if ($e.tipo -eq "concreto" -and (TemRomp $e)) { $e | Add-Member -NotePropertyName arquivoRomp -NotePropertyValue $j.Name -Force; $rompFila[$e.id] = $e }
+    # (também com os campos vazios, se o lançador já gravou rompimento dessa série: o valor apagado no app sai do Excel)
+    if ($e.tipo -eq "concreto" -and $e.rompimentos -and ((TemRomp $e) -or $rompGravados.ContainsKey($e.id))) { $e | Add-Member -NotePropertyName arquivoRomp -NotePropertyValue $j.Name -Force; $rompFila[$e.id] = $e }
     if ($jaLancados.ContainsKey($e.id)) { Log "Já lançado antes, pulando: $($e.tipo) R$($e.registro) ($($e.rua))"; continue }
     # o mesmo ensaio pode vir em mais de um arquivo da mesma rodada (reenvio): vale o envio mais novo
     # (os arquivos estão em ordem de nome = ordem de envio, então o último que chega é o mais novo)
@@ -1038,12 +1039,22 @@ try {
       $ant = $rompGravados[$e.id]
       $feitos = @(); $avisos = @(); $escritos = @{}
       foreach ($k in $ROMP.Keys) {
-        if ($null -eq $rp.$k -or "$($rp.$k)" -eq "") { continue }
-        $v = [math]::Round([double]$rp.$k, 2)
         $cel = $wr.Range("$($ROMP[$k][0])$r"); $at = $cel.Value2
+        $nosso = if ($ant) { "$($ant.$k)" } else { "" }
+        if ($null -eq $rp.$k -or "$($rp.$k)" -eq "") {
+          # apagado no app: limpa só o que o próprio lançador gravou (valor digitado à mão fica)
+          if ($nosso -eq "" -or $null -eq $at -or "$at" -eq "") { continue }
+          if (($at -is [double]) -and [math]::Abs($at - [double]$nosso) -lt 0.005) {
+            $cel.ClearContents() | Out-Null
+            if ($ws) { $cf = $ws.Range($ROMP[$k][1]); $vf = $cf.Value2; if (($vf -is [double]) -and [math]::Abs($vf - [double]$nosso) -lt 0.005) { $cf.ClearContents() | Out-Null } }
+            $feitos += "$k apagado"; $escritos[$k] = ""
+          }
+          else { $avisos += "$k (apagado no app, mas o Resumo $($ROMP[$k][0])$r tem '$at' digitado à mão)" }
+          continue
+        }
+        $v = [math]::Round([double]$rp.$k, 2)
         $temAt = $null -ne $at -and "$at" -ne ""
         if ($temAt -and ($at -is [double]) -and [math]::Abs($at - $v) -lt 0.005) { continue }   # já está igual
-        $nosso = if ($ant) { "$($ant.$k)" } else { "" }
         $foiNosso = $temAt -and ($at -is [double]) -and $nosso -ne "" -and [math]::Abs($at - [double]$nosso) -lt 0.005
         if ($temAt -and -not $foiNosso) { $avisos += "$k (Resumo $($ROMP[$k][0])$r tem '$at', app manda $v)"; continue }
         $cel.Value2 = [double]$v
