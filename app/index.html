@@ -192,7 +192,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "54 (17/12)";
+const VERSAO_APP = "55 (17/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -577,7 +577,7 @@ function situacao(e){
     if(rp.d28.ok===false)return {cls:"bad",t:"28 d REPROVADO"};
     if(rp.d28.ok===true)return {cls:"ok",t:"28 d APROVADO"};
     // próximo rompimento: data em que completa 7/28 dias (pedido do Takashi 17/12)
-    const hj=hojeISO(),quando=(x,d)=>!x.data?{w:false,t:"romper "+d+" d"}:x.data>hj?{w:false,t:"romper "+d+" d em "+dataBR(x.data).slice(0,5)+" – preencher nessa data"}:x.data===hj?{w:true,t:"romper "+d+" d HOJE"}:{w:true,t:d+" d ATRASADO – era "+dataBR(x.data).slice(0,5)};
+    const hj=hojeISO(),quando=(x,d)=>!x.data?{w:false,t:"romper "+d+" d"}:x.data>hj?{w:false,t:"romper "+d+" d em "+dataBR(x.data).slice(0,5)+" – preencher nessa data"}:x.data===hj?{w:true,t:"romper "+d+" d HOJE"}:{w:true,t:d+"d ATRASADO ("+dataBR(x.data).slice(0,5)+")"};
     if(rp.d7.ok===false){const q=quando(rp.d28,28);return {cls:"bad",t:"7 d REPROVADO · "+q.t};}
     if(!ok(num(e.slump))) return {cls:"neutral",t:"sem slump"};
     if(c.slumpOk===false)return {cls:"bad",t:"slump fora"};
