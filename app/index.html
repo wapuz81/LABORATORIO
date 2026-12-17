@@ -191,7 +191,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "50 (17/12)";
+const VERSAO_APP = "51 (17/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -405,6 +405,33 @@ function blocoCorrecao(e,m){
   else h+=`<div data-correcao><button class="btn small" type="button" id="corPedir">Pedir para corrigir</button></div>`;
   return h;
 }
+// cadeado da lista: quem não pode mexer pede a correção dali mesmo; o Takashi libera ou recusa (✋)
+function botaoCadeado(e){
+  if(!e||e.exemplo||(e._base==null&&!e._bt)||!envioCfg().url)return "";
+  if(souAdm())return e.pedido?`<button class="btn small rmitem" type="button" data-cad="${esc(e.id)}" aria-label="Pedido de correção" style="border-color:var(--warn,#b54708)">✋</button>`:"";
+  if(!motivoTrava(e))return "";
+  const meu=e.pedido&&mesmoAutor(e.pedido.quem,DB.quem);
+  return `<button class="btn small rmitem" type="button" data-cad="${esc(e.id)}" aria-label="${meu?"Pedido de correção enviado":"Travado: pedir correção"}">${meu?"✋":"🔒"}</button>`;
+}
+function painelCadeado(e){
+  const p=e.pedido,tit=`${esc(rotTag(e))} · ${esc(e.rua||e.local||"")} (${dataBR(e.data)})`;
+  if(souAdm())return p?`<div class="confirm" data-correcao><b>✋ ${esc(nomePessoa(p.quem))} pediu para corrigir ${tit}</b><span class="note">“${esc(p.motivo)}” · ${hhmm(p.em)}</span>
+    <div class="row"><button class="btn primary" type="button" id="cadLib">Liberar para ${esc(nomePessoa(p.quem))}</button><button class="btn" type="button" id="cadRec">Recusar</button><button class="btn" type="button" id="cadFechar">Fechar</button></div></div>`:"";
+  const m=motivoTrava(e);
+  if(p&&mesmoAutor(p.quem,DB.quem))return `<div class="confirm"><b>✋ Pedido de correção enviado</b><span class="note">${tit}<br>“${esc(p.motivo)}” · ${hhmm(p.em)}. Aguardando o Takashi liberar.</span>
+    <div class="row"><button class="btn" type="button" id="cadFechar">Fechar</button></div></div>`;
+  return `<div class="confirm"><b>🔒 ${tit}</b><span class="note">${esc(m)}</span>
+    <label class="f full">O que precisa corrigir? (o Takashi vai ler)<textarea id="cadMotivo" rows="2"></textarea></label>
+    <div class="row"><button class="btn primary" type="button" id="cadPedir">Pedir correção</button><button class="btn" type="button" id="cadFechar">Cancelar</button></div></div>`;
+}
+function ligarPainelCadeado(){
+  const id=String(confirmando||"").startsWith("cad:")?confirmando.slice(4):null;if(!id)return;
+  if($("#cadFechar"))$("#cadFechar").onclick=()=>{confirmando=null;render();};
+  if($("#cadPedir"))$("#cadPedir").onclick=()=>{const mo=($("#cadMotivo").value||"").trim();if(!mo){toast("Escreva o que precisa corrigir");return;}
+    $("#cadPedir").disabled=true;confirmando=null;acaoCorrecao({acao:"pedir",id,motivo:mo},"Pedido enviado ao Takashi");};
+  if($("#cadLib"))$("#cadLib").onclick=()=>{confirmando=null;acaoCorrecao({acao:"liberar",id},"Liberado por 24 h");};
+  if($("#cadRec"))$("#cadRec").onclick=()=>{confirmando=null;acaoCorrecao({acao:"recusar",id},"Pedido recusado");};
+}
 async function acaoCorrecao(corpo,ok){
   if(!garantirSenha(envioCfg(),true))return;
   try{const j=await chamarGoogle(corpo);
@@ -601,6 +628,7 @@ function telaLista(){
         const s=situacao(e);
         const soNesteCelular=!e.exemplo&&((e.criado||0)<SYNC_CORTE||(vazio(e)&&e._base==null&&!e._h));
         return `
+        ${confirmando==="cad:"+e.id?painelCadeado(e):""}
         ${confirmando==="lista:"+e.id?`<div class="confirm"><b>Apagar ${rotTag(e)} · ${esc(e.rua||e.local||"")} (${dataBR(e.data)})?</b><span class="note">${e.exemplo?"É só um exemplo do app.":compartilhavel(e)?"Ele sai de todos os celulares e vai para a Lixeira (dá para restaurar).":"Se ainda não foi para o PC, os dados se perdem."}</span>
           <div class="row"><button class="btn danger" type="button" data-apsim="${e.id}">Apagar</button><button class="btn" type="button" data-apnao="1">Cancelar</button></div></div>`:""}
         <div class="itemrow"><button class="item" type="button" data-id="${e.id}">
@@ -608,7 +636,7 @@ function telaLista(){
           <span class="main"><span class="t">${esc(e.tipo==="concreto"?(e.local||e.rua||"Local não informado"):(e.rua||"Rua não informada"))}${e.exemplo?' <span class="chip warn">EXEMPLO</span>':""}</span>
             <span class="s" style="display:block">${dataBR(e.data)} · ${e.tipo==="concreto"?esc((e.estrutura||"")+" "+(e.elemento||"")):(e.tipo==="betume"?"Faixa "+esc(e.faixa||"?"):esc(e.material||"material?"))+" · "+esc(e.camada||"camada?")}${e.status==="exportado"?" · no PC":(e.concluido?" · concluído":"")}${sujo(e)?" · ⟳ não sincronizado":""}${soNesteCelular?" · 📱 só neste celular":""}</span>
             <span class="chip ${s.cls}" style="display:inline-block;margin-top:4px;white-space:normal">${s.t}</span></span>
-        </button>${motivoTrava(e)?`<span class="btn small rmitem" aria-label="Travado" title="${esc(motivoTrava(e))}" style="opacity:.5">🔒</span>`:`<button class="btn small danger rmitem" type="button" data-rm="${e.id}" aria-label="Apagar ensaio ${rotTag(e)}">🗑</button>`}</div>`;}).join(""):`<div class="empty">Nenhum ensaio aqui. Toque em “+ Densidade in situ” ou “+ Viga Benkelman” para começar.</div>`}
+        </button>${botaoCadeado(e)?botaoCadeado(e):motivoTrava(e)?`<span class="btn small rmitem" aria-label="Travado" title="${esc(motivoTrava(e))}" style="opacity:.5">🔒</span>`:`<button class="btn small danger rmitem" type="button" data-rm="${e.id}" aria-label="Apagar ensaio ${rotTag(e)}">🗑</button>`}</div>`;}).join(""):`<div class="empty">Nenhum ensaio aqui. Toque em “+ Densidade in situ” ou “+ Viga Benkelman” para começar.</div>`}
     </div>
     <p class="note">Versão do app: ${VERSAO_APP}. ${DB.syncQuando&&!DB.syncErro?"Ensaio concluído vai para o PC sozinho.":pend+" ensaio(s) ainda não exportado(s). Os dados ficam guardados só neste aparelho até você exportar."}</p>
     ${blocoLancados()}
@@ -630,6 +658,8 @@ function telaLista(){
   document.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{filtro=b.dataset.f;render();});
   document.querySelectorAll(".item").forEach(b=>b.onclick=()=>{const e=DB.ensaios.find(x=>x.id===b.dataset.id);ir(TELA[e.tipo],e.id);});
   document.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{confirmando="lista:"+b.dataset.rm;render();});
+  document.querySelectorAll("[data-cad]").forEach(b=>b.onclick=()=>{confirmando=confirmando==="cad:"+b.dataset.cad?null:"cad:"+b.dataset.cad;render();});
+  ligarPainelCadeado();
   document.querySelectorAll("[data-apnao]").forEach(b=>b.onclick=()=>{confirmando=null;render();});
   document.querySelectorAll("[data-apsim]").forEach(b=>b.onclick=()=>{apagarEnsaio(b.dataset.apsim);confirmando=null;toast("Ensaio apagado");render();});
   const syncOk=DB.syncQuando&&!DB.syncErro&&envioCfg().chave;
