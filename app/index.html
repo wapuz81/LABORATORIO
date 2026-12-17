@@ -780,12 +780,12 @@ function desenharFuros(e){
         <div class="full"><div class="seg" role="group" aria-label="Posição do furo">${["LE","Eixo","LD"].map(p=>`<button type="button" data-pos="${p}" aria-pressed="${f.posicao===p}">${p}</button>`).join("")}</div></div>
         <label class="f">Peso frasco antes <span class="u">(g)</span><input data-k="antes" class="num" inputmode="decimal" value="${esc(f.antes)}"></label>
         <label class="f">Peso frasco depois <span class="u">(g)</span><input data-k="depois" class="num" inputmode="decimal" value="${esc(f.depois)}"></label>
-        <label class="f">Solo úmido <span class="u">(g)</span><input data-k="material" class="num" inputmode="decimal" value="${esc(f.material)}"></label>
+        <label class="f">Solo úmido retirado <span class="u">(g)</span><input data-k="material" class="num" inputmode="decimal" value="${esc(f.material)}"></label>
         <label class="f">Retido na 3/4" <span class="u">(g, se houver)</span><input data-k="retido" class="num" inputmode="decimal" value="${esc(f.retido)}"></label>
         <label class="f">Umidade de campo <span class="u">(%)</span><input data-k="umidade" class="num" inputmode="decimal" value="${esc(f.umidade)}"></label>
         <details class="full"${f.p1||f.p2||f.tara?" open":""}><summary class="note">Umidade pela frigideira (opcional: o app calcula a umidade)</summary>
           <div class="grid g3" style="margin-top:8px">
-            <label class="f">Solo úmido + frigideira <span class="u">(g)</span><input data-k="p1" class="num" inputmode="decimal" value="${esc(f.p1)}"></label>
+            <label class="f">Solo úmido retirado + frigideira <span class="u">(g)</span><input data-k="p1" class="num" inputmode="decimal" value="${esc(f.p1)}"></label>
             <label class="f">Solo seco + frigideira <span class="u">(g)</span><input data-k="p2" class="num" inputmode="decimal" value="${esc(f.p2)}"></label>
             <label class="f">Tara da frigideira <span class="u">(g)</span><input data-k="tara" class="num" inputmode="decimal" value="${esc(f.tara)}"></label>
           </div>
