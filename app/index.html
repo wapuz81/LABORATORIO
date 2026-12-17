@@ -194,7 +194,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "56 (17/12)";
+const VERSAO_APP = "57 (17/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -329,7 +329,10 @@ function exemplos(){
 }
 
 /* ================= Navegação ================= */
-let tela={nome:"lista"}, filtro="todos", confirmando=null;
+let tela={nome:"lista"}, filtro=(()=>{try{return localStorage.getItem("lab-filtro")||"todos";}catch(x){return "todos";}})(), confirmando=null;
+// filtro da lista (pedido do Takashi 17/12: concreto primeiro, escolha numa lista)
+const FILTROS=[["todos","Todos"],["concreto","Concreto"],["densidade","Densidade in situ"],["benkelman","Viga Benkelman"],["taxa","Imprimação / Pintura"],["betume","CBUQ – teor de betume"],["cimento","Cimento / BGTC"],["pend","Não exportados"]];
+function contaFiltro(k){return DB.ensaios.filter(e=>k==="todos"||(k==="pend"?e.status!=="exportado":e.tipo===k)).length;}
 function ir(nome,arg){if(nome!=="exportar")reenviarTodos=false;if(nome==="lixeira")lixo=null;
   if(tela.arg&&tela.arg!==arg){
     const v=DB.ensaios.find(x=>x.id===tela.arg);
@@ -632,9 +635,7 @@ function telaLista(){
     ${blocoPedidos()}
     ${temEx?`<div class="note card" style="gap:8px">Os dois ensaios marcados como EXEMPLO usam valores das fichas R41 (densidade) e R32 (Benkelman) só para mostrar como o app funciona.
       <div><button class="btn small" type="button" id="limparEx">Apagar exemplos</button></div></div>`:""}
-    <div class="filter" role="group" aria-label="Filtro">
-      ${[["todos","Todos"],["pend","Não exportados"],["densidade","Densidade"],["benkelman","Benkelman"],["concreto","Concreto"],["taxa","Imprimação/Pintura"],["betume","CBUQ"],["cimento","Cimento"]].map(([k,t])=>`<button type="button" class="btn small" data-f="${k}" aria-pressed="${filtro===k}" style="${filtro===k?"background:var(--accent-soft);border-color:var(--accent)":""}">${t}</button>`).join("")}
-    </div>
+    <label class="f" style="flex-direction:row;align-items:center;gap:8px"><b style="white-space:nowrap">Mostrar:</b><select id="filtroSel" style="flex:1">${FILTROS.map(([k,t])=>`<option value="${k}"${filtro===k?" selected":""}>${t} (${contaFiltro(k)})</option>`).join("")}</select></label>
     <div class="list">
       ${ens.length?ens.map(e=>{
         const s=situacao(e);
@@ -667,7 +668,7 @@ function telaLista(){
   $("#nBetu").onclick=()=>novo("betume");
   $("#nCim").onclick=()=>novo("cimento");
   if($("#limparEx")) $("#limparEx").onclick=()=>{DB.ensaios=DB.ensaios.filter(e=>!e.exemplo);try{localStorage.setItem(CHAVE+"-semexemplo","1")}catch(e){};salvar();render();};
-  document.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{filtro=b.dataset.f;render();});
+  $("#filtroSel").onchange=ev=>{filtro=ev.target.value;try{localStorage.setItem("lab-filtro",filtro);}catch(x){}render();};
   document.querySelectorAll(".item").forEach(b=>b.onclick=()=>{const e=DB.ensaios.find(x=>x.id===b.dataset.id);ir(TELA[e.tipo],e.id);});
   document.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{confirmando="lista:"+b.dataset.rm;render();});
   document.querySelectorAll("[data-cad]").forEach(b=>b.onclick=()=>{confirmando=confirmando==="cad:"+b.dataset.cad?null:"cad:"+b.dataset.cad;render();});
