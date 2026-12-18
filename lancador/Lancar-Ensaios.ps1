@@ -835,7 +835,7 @@ try {
         Escreve $wr "H$r" "10 X 20"
         Escreve $wr "I$r" "Compressão"
         Escreve $wr "J$r" $e.estrutura
-        Escreve $wr "K$r" $e.fck
+        Escreve $wr "K$r" $(if ($e.fckProjeto) { $e.fckProjeto } else { $e.fck })   # aceitação pelo fck do projeto (o do traço fica na ficha)
         Log "OK  $rot -> aba '$nome' + linha $r no Resumo (Concreto)"
       }
       elseif ($e.tipo -eq "taxa") {
