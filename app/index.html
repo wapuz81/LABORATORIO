@@ -47,6 +47,8 @@ h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute
 @media (min-width:560px){.grid.g3{grid-template-columns:repeat(3,minmax(0,1fr))}}
 label.f,div.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted);min-width:0}
 label.f span.u{color:var(--muted);font-weight:400}
+.regAlerta{color:var(--bad,#b42318);font-weight:700}
+input.regErro{border:2px solid var(--bad,#b42318);background:var(--bad-soft,#FBE3E0)}
 input,select,textarea{font:inherit;font-size:17px;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px;width:100%;min-width:0}
 input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid color-mix(in srgb,var(--accent) 55%,transparent);outline-offset:1px}
 input.num{font-variant-numeric:tabular-nums;text-align:right}
@@ -373,6 +375,7 @@ function render(){
   if(en){const q=quemFez(en),alt=nomePessoa(en.alteradoPor);
     $("#app").insertAdjacentHTML("afterbegin",`<p class="note" id="quemFez" style="margin:0">${en.exemplo?"EXEMPLO do app: valores tirados de uma ficha só para mostrar como funciona. Ninguém preencheu.":q?`Preenchido por <b>${esc(q)}</b>`:"Quem preencheu: não informado (preencha o Laboratorista no fim da tela)"}${alt&&alt!==q?` · última alteração por <b>${esc(alt)}</b>`:""}</p>`);
     const m=motivoTrava(en);$("#quemFez").insertAdjacentHTML("afterend",blocoCorrecao(en,m));ligarCorrecao(en);if(m){setBar(null);travarTela();}}
+  marcaReg();
 }
 /* ===== proteção (16/12): só quem criou altera, e só até ir para o PC; o Takashi (administrador) altera tudo.
    A regra vale no código do Google; aqui só deixa os campos cinza para ninguém perder tempo digitando. ===== */
@@ -468,13 +471,16 @@ const BASE_REG={densidade:51,benkelman:46,concreto:134,"taxa|EAI":6,"taxa|RR-1C"
 function dicaReg(e){const p=proxRegistro(e.tipo,e.material,e.id),v=String(e.registro||"").trim();
   if(!p)return "";
   const usado=v&&DB.ensaios.some(x=>x.id!==e.id&&!x.exemplo&&x.tipo===e.tipo&&chaveReg(x.tipo,x.material)===chaveReg(e.tipo,e.material)&&String(x.registro).trim()===v);
-  if(usado)return `<span style="color:var(--bad,#b42318)">Esse número já foi usado neste celular. Próximo da sequência: <b>${p}</b></span>`;
-  if(v&&v!==p&&e.status==="rascunho")return `Próximo da sequência: <b>${p}</b> (você digitou ${esc(v)})`;
+  if(usado)return `<span class="regAlerta">⚠ Esse número já foi usado. Próximo da sequência: <b>${p}</b></span>`;
+  if(v&&v!==p&&e.status==="rascunho"&&e.concluido)return `Próximo da sequência: <b>${p}</b> (este ensaio: ${esc(v)})`;
+  if(v&&v!==p&&e.status==="rascunho"&&!e.foiAoPC)return `<span class="regAlerta">⚠ ${esc(v)} não é o próximo da sequência. O próximo é <b>${p}</b>. Confira antes de concluir.</span>`;
   return `Próximo da sequência: <b>${p}</b>`;}
+// caixa do número em vermelho quando a dica é um alerta (número fora da sequência ou repetido)
+function marcaReg(){const i=document.getElementById("c_registro"),d=document.getElementById("c_regDica");if(i&&d)i.classList.toggle("regErro",!!d.querySelector(".regAlerta"));}
 function campoReg(e,rot){const p=proxRegistro(e.tipo,e.material,e.id);
   return `<label class="f">${rot}<input id="c_registro" inputmode="numeric" value="${esc(e.registro)}" placeholder="${p?"próximo: "+p:""}"><span class="u" id="c_regDica">${dicaReg(e)}</span></label>`;}
-document.addEventListener("input",ev=>{if(ev.target&&ev.target.id==="c_registro"){const e=DB.ensaios.find(x=>x.id===tela.arg);const d=document.getElementById("c_regDica");if(e&&d){e.registro=ev.target.value;d.innerHTML=dicaReg(e);}}});
-document.addEventListener("change",ev=>{if(ev.target&&ev.target.id==="c_material"){const e=DB.ensaios.find(x=>x.id===tela.arg);const d=document.getElementById("c_regDica");if(e&&d)setTimeout(()=>{d.innerHTML=dicaReg(e);},0);}});
+document.addEventListener("input",ev=>{if(ev.target&&ev.target.id==="c_registro"){const e=DB.ensaios.find(x=>x.id===tela.arg);const d=document.getElementById("c_regDica");if(e&&d){e.registro=ev.target.value;d.innerHTML=dicaReg(e);marcaReg();}}});
+document.addEventListener("change",ev=>{if(ev.target&&ev.target.id==="c_material"){const e=DB.ensaios.find(x=>x.id===tela.arg);const d=document.getElementById("c_regDica");if(e&&d)setTimeout(()=>{d.innerHTML=dicaReg(e);marcaReg();},0);}});
 function chaveReg(tipo,sub){return tipo==="taxa"?"taxa|"+(sub==="RR-1C"?"RR-1C":"EAI"):tipo;}
 function proxRegistro(tipo,sub,semId){
   const k=chaveReg(tipo,sub),base=Object.assign({},BASE_REG,DB.cad.cfg.baseReg||{});
