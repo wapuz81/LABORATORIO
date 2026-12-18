@@ -199,7 +199,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "59 (17/12)";
+const VERSAO_APP = "60 (18/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -1015,7 +1015,7 @@ function telaConc(id){
       <tr class="dt"><td></td><td>${e.data?dataBR(dataMais(e.data,7)):"–"}</td><td>${e.data?dataBR(dataMais(e.data,28)):"–"}</td></tr>
       ${[["CP 1","r7a","r28a"],["CP 2","r7b","r28b"]].map(([cp,a,b])=>`<tr><th>${cp}</th>${[a,b].map(k=>`<td><input id="c_${k}" class="num" inputmode="numeric" data-mpa="1" data-pos-envio="1" aria-label="${k.startsWith("r7")?"7":"28"} dias ${cp}" placeholder="00,00" value="${esc(e[k]||"")}"></td>`).join("")}</tr>`).join("")}
     </table><div class="calc" id="rompCalc"></div>
-    <p class="note">Digite só os números: 2140 vira 21,40. 7 dias: os dois CPs ≥ 65% do fck. 28 dias: os dois CPs ≥ fck. Se um CP falhar, reprova. Pode preencher depois do envio ao PC.</p></section>
+    <p class="note">Digite só os números: 2140 vira 21,40. Vale o fck do projeto (pela estrutura). 7 dias: os dois CPs ≥ 65% do fck. 28 dias: os dois CPs ≥ fck. Se um CP falhar, reprova. Pode preencher depois do envio ao PC.</p></section>
     ${rodapeEnsaio(e)}`;
   const campos=["registro","data","local","rua","estrutura","elemTipo","estDe","estAte","elemCompl","traco","concreteira","fck","cimento","slumpEsp","tolSlump","lancamento",...DOSAGEM.map(([k])=>k),"slump","cps","idades","nf","placa","volume","acumulado","hDosagem","hChegada","hInicio","hTermino","moldador","r7a","r7b","r28a","r28b"];
   document.querySelectorAll("input[data-mpa]").forEach(mascaraMPa);
@@ -1040,7 +1040,9 @@ function hojeISO(){const d=new Date();return d.getFullYear()+"-"+String(d.getMon
 function mascaraMPa(el){let livre=/[.,]/.test(el.value)&&!/^\d+,\d\d$/.test(el.value);
   el.addEventListener("input",ev=>{if(ev.data&&/[.,]/.test(ev.data))livre=true;if(!el.value)livre=false;if(livre)return;
     const d=el.value.replace(/\D/g,"").replace(/^0+(?=\d{3})/,"").slice(0,5);el.value=d.length>2?d.slice(0,-2)+","+d.slice(-2):d;},true);}
-function calcRomp(e){const fck=num(e.fck);
+// fck de aceitação = o do PROJETO pela estrutura/elemento (nota 3.1 da OAE); o do traço (caminhão) só quando não há regra
+function fckAceit(e){const r=regraOAE(e);return r?r.fck:num(e.fck);}
+function calcRomp(e){const fck=fckAceit(e);
   const um=(a,b,pct,dias)=>{const va=num(e[a]),vb=num(e[b]),min=ok(fck)?Math.round(fck*pct*100)/100:NaN,vs=[va,vb].filter(ok);
     let r=null;if(ok(min)&&vs.length){if(vs.some(v=>v<min-1e-9))r=false;else if(vs.length===2)r=true;}
     return {a:va,b:vb,min,ok:r,data:dataMais(e.data,dias)};};
@@ -1048,7 +1050,9 @@ function calcRomp(e){const fck=num(e.fck);
 function atualizarRomp(e){const el=$("#rompCalc");if(!el)return;const rp=calcRomp(e),hj=hojeISO();
   const lin=(d,rot,x)=>{const ch=x.ok==null?'<span class="chip neutral">'+(x.data&&x.data>hj&&!ok(x.a)&&!ok(x.b)?"aguardando":"–")+'</span>':`<span class="chip ${x.ok?"ok":"bad"}">${x.ok?"APROVADO":"REPROVADO"}</span>`;
     return `<div>${rot} <span style="font-size:12px;font-weight:400">(${x.data?dataBR(x.data):"sem data"})</span><b>${[x.a,x.b].map(v=>ok(v)?fmt(v,1):"–").join(" / ")} <span style="font-size:12px;font-weight:400">(mín. ${ok(x.min)?fmt(x.min,1):"?"})</span> ${ch}</b></div>`;};
-  el.innerHTML=lin(7,"7 dias",rp.d7)+lin(28,"28 dias",rp.d28)+(ok(num(e.fck))?"":'<p class="note" style="grid-column:1/-1">Escolha o traço (fck) para conferir.</p>');}
+  const r=regraOAE(e),ft=num(e.fck),fa=fckAceit(e);
+  const cab=ok(fa)?`<p class="note" style="grid-column:1/-1;margin:0">Aceitação: fck ${r?"projeto":"do traço"} <b>${fmt(fa,0)}</b>${r&&ok(ft)&&ft!==fa?` · traço ${fmt(ft,0)}`:""}</p>`:'<p class="note" style="grid-column:1/-1">Escolha a estrutura ou o traço (fck) para conferir.</p>';
+  el.innerHTML=cab+lin(7,"7 dias",rp.d7)+lin(28,"28 dias",rp.d28);}
 // previsão da água (cinza na caixa): a do traço e a máxima pelo a/c da OAE
 function previsaoAgua(e){
   const t=DB.cad.tracos.find(x=>x.nome===e.traco)||{},r=regraOAE(e),cim=ultNum(e.dCimento),ag=ultNum(t.dAgua);
@@ -1393,7 +1397,7 @@ function pacote(lista){
               gcOk:c.gcOk,umidadeOk:c.hOk}};})});
       } else if(e.tipo==="concreto"){
         const c=calcConc(e);
-        Object.assign(base,{local:e.local,estrutura:e.estrutura,elemento:e.elemento,lado:e.lado,traco:e.traco,concreteira:e.concreteira,fck:n2(e.fck),cimento:e.cimento,
+        Object.assign(base,{local:e.local,estrutura:e.estrutura,elemento:e.elemento,lado:e.lado,traco:e.traco,concreteira:e.concreteira,fck:n2(e.fck),fckProjeto:(regraOAE(e)||{}).fck||null,cimento:e.cimento,
           slumpEsp:n2(e.slumpEsp),tolSlump:n2(e.tolSlump),slump:n2(e.slump),cps:n2(e.cps),idades:e.idades,nf:e.nf,placa:e.placa,volume:n2(e.volume),acumulado:n2(e.acumulado),
           hDosagem:e.hDosagem,hChegada:e.hChegada,hInicio:e.hInicio,hTermino:e.hTermino,moldador:e.moldador,
           lancamento:e.lancamento||"",dosagem:Object.fromEntries(DOSAGEM.map(([k])=>[k,e[k]||""])),calc:{slumpOk:c.slumpOk,tempoMin:ok(c.tempo)?c.tempo:null},
