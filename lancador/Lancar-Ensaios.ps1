@@ -44,6 +44,21 @@ function TemRomp($e) { $r = $e.rompimentos; if (-not $r) { return $false }; fore
 $rompFila = [ordered]@{}
 # o que o lançador já gravou de rompimento (para saber se a célula foi digitada à mão depois)
 $registroRomp = Join-Path $entrada "rompimentos-lancados.csv"
+function ExportaRompExcel {
+  if (-not $script:wbRes) { $script:wbRes = Abrir (Destino $resumoOrig) }
+  $w = $script:wbRes.Worksheets.Item("Concreto")
+  $ult = $w.Cells($w.Rows.Count, 1).End(-4162).Row
+  $pt = [Globalization.CultureInfo]::GetCultureInfo("pt-BR")
+  $out = New-Object System.Collections.Generic.List[string]; $out.Add("serie;r7a;r7b;r28a;r28b")
+  for ($l = 6; $l -le $ult; $l++) {
+    $a = $w.Range("A$l").Value2
+    if (-not ($a -is [double]) -or $a -ne [math]::Floor($a)) { continue }
+    $vs = foreach ($c in "M", "N", "Q", "R") { $v = $w.Range("$c$l").Value2; if ($v -is [double]) { $v.ToString("0.00", $pt) } else { "" } }
+    $out.Add(("{0};{1}" -f [int]$a, ($vs -join ";")))
+  }
+  $arq = Join-Path $entrada "rompimentos-excel.csv"
+  [IO.File]::WriteAllLines($arq, $out, (New-Object System.Text.UTF8Encoding($true)))
+}
 $rompGravados = @{}
 if (Test-Path $registroRomp) { Import-Csv $registroRomp -Encoding UTF8 | ForEach-Object { $rompGravados[$_.id] = $_ } }
 $comErro = @{}      # arquivos .json com problema (ilegível, de outro app ou com algum ensaio que deu erro)
@@ -1077,6 +1092,8 @@ try {
     catch { Log "ERRO $rot -> $($_.Exception.Message) (linha $($_.InvocationInfo.ScriptLineNumber))"; $comErro[$e.arquivoRomp] = $true }
     finally { FechaFichas }
   }
+  # rompimentos do Resumo (aba Concreto) -> ENTRADA\rompimentos-excel.csv; o Google leva para o app o que mudou no Excel
+  if ($modo -eq "gravar") { try { ExportaRompExcel } catch { Log "   aviso: não consegui gravar rompimentos-excel.csv ($($_.Exception.Message))" } }
   foreach ($wb in $abertos.Values) { $wb.Save() }
   # aba RESUMO das fichas que receberam ensaio (abertas no mesmo Excel do Resumo, para poder copiar a aba)
   # se nenhum ensaio chegou a abrir o Resumo (todos deram erro), não há aba RESUMO para refazer
