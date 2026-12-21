@@ -20,6 +20,20 @@ function ResumoNaFicha($wbF, $wsRes) {
   # só valores: nada de fórmula ligada ao arquivo do Resumo
   $u = $r.UsedRange
   $null = $u.Copy(); $null = $u.PasteSpecial(-4163); $app.CutCopyMode = $false
+  # devolve as fórmulas que só usam a própria aba (aceitação, datas de rompimento, GC...),
+  # iguais às do Resumo; as que buscam em outra aba ou arquivo (com "!") ficam como valor
+  $fo = $wsRes.UsedRange.Formula
+  $l0 = $wsRes.UsedRange.Row; $c0 = $wsRes.UsedRange.Column
+  if ($fo -is [array]) {
+    for ($i = 1; $i -le $fo.GetLength(0); $i++) {
+      for ($j = 1; $j -le $fo.GetLength(1); $j++) {
+        $f = "$($fo[$i, $j])"
+        if ($f.StartsWith("=") -and $f -notmatch '[!\[]') {
+          try { $r.Cells($l0 + $i - 1, $c0 + $j - 1).Formula = $f } catch {}
+        }
+      }
+    }
+  }
   try { $r.Cells.Validation.Delete() } catch {}
   foreach ($n in @($wbF.Names)) { try { if ("$($n.RefersTo)" -match '\[|\.xls') { $n.Delete() } } catch {} }
   $links = $wbF.LinkSources(1)
