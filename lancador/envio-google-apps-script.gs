@@ -411,4 +411,59 @@ function ligarBackupDiario() {
   backupDiario();
   Logger.log('Cópia diária ligada (23h). Primeira cópia feita na pasta ' + PASTA_BACKUP);
 }
+// ---------- Rompimentos do Excel -> app (18/12) ----------
+// O lançador grava ENTRADA\rompimentos-excel.csv (série;r7a;r7b;r28a;r28b, valores do Resumo aba Concreto).
+// A cada 10 min este código lê o arquivo e leva para o app o que MUDOU no Excel desde a última leitura
+// (o que foi digitado no app e não mudou no Excel fica como está). Rodar UMA VEZ ligarRompimentosExcel.
+var ARQ_ROMP_EXCEL = 'rompimentos-excel.csv';
+function aplicarRompimentosExcel() {
+  var it = DriveApp.getFolderById(PASTA_ENTRADA).getFilesByName(ARQ_ROMP_EXCEL);
+  if (!it.hasNext()) return 'sem arquivo';
+  var linhas = it.next().getBlob().getDataAsString('UTF-8').replace(/^\uFEFF/, '').split(/\r?\n/);
+  var pr = PropertiesService.getScriptProperties(), vistos = JSON.parse(pr.getProperty('ROMP_EXCEL') || '{}');
+  var CAMPOS = ['r7a', 'r7b', 'r28a', 'r28b'], novos = {}, mudou = false;
+  linhas.forEach(function (l) {
+    var p = l.split(';'); if (p.length < 5 || !/^\d+$/.test(p[0].trim())) return;
+    var reg = p[0].trim(), v = {};
+    for (var i = 0; i < 4; i++) v[CAMPOS[i]] = String(p[i + 1] || '').trim();
+    var ant = vistos[reg] || { r7a: '', r7b: '', r28a: '', r28b: '' }, dif = {};
+    CAMPOS.forEach(function (k) { if (v[k] !== (ant[k] || '')) dif[k] = v[k]; });
+    vistos[reg] = v;
+    if (Object.keys(dif).length) { novos[reg] = dif; mudou = true; }
+  });
+  if (!mudou) return 'nada mudou';
+  var lock = LockService.getScriptLock(); lock.waitLock(25000);
+  var feitos = [];
+  try {
+    var sh = planilhaEnsaios(), ss = sh.getParent(), n = sh.getLastRow(), hist = [], agora = new Date();
+    var seq = Number(pr.getProperty('SEQ') || 0);
+    var dados = n > 1 ? sh.getRange(2, 1, n - 1, COLS.length).getValues() : [];
+    var num = function (x) { var y = parseFloat(String(x == null ? '' : x).replace(',', '.')); return isNaN(y) ? null : Math.round(y * 100) / 100; };
+    for (var i = 0; i < dados.length; i++) {
+      var l = dados[i];
+      if (l[1] !== 'concreto' || l[9] === 'apagado') continue;
+      var reg = String(l[2]).trim(), dif = novos[reg]; if (!dif) continue;
+      var o = JSON.parse(l[11] || '{}'), velho = o.atualizado, troca = [];
+      Object.keys(dif).forEach(function (k) {
+        if (num(o[k]) === num(dif[k])) return;                       // já igual (ex.: veio do próprio app)
+        troca.push([agora, 'PC (Excel)', 'rompimento do Excel', o.id, 'concreto', reg, o.rua || o.local || '', k, String(o[k] == null ? '' : o[k]), dif[k]]);
+        o[k] = dif[k];
+      });
+      if (!troca.length) continue;
+      o.atualizado = Date.now(); o.alteradoPor = 'PC (Excel)'; seq++;
+      var env = String(l[10] || ''); if (env && env === String(velho)) env = String(o.atualizado);   // continua "enviado ao PC"
+      sh.getRange(i + 2, 7, 1, 6).setValues([['PC (Excel)', new Date(o.atualizado), seq, l[9], env, JSON.stringify(o)]]);
+      hist = hist.concat(troca); feitos.push(reg);
+    }
+    pr.setProperty('SEQ', String(seq));
+    if (hist.length) { var hs = abaPlanilha(ss, 'HISTÓRICO', COLS_HIST, '#E2EFDA'); hs.getRange(hs.getLastRow() + 1, 1, hist.length, COLS_HIST.length).setValues(hist); }
+  } finally { lock.releaseLock(); }
+  pr.setProperty('ROMP_EXCEL', JSON.stringify(vistos));
+  return feitos.length ? 'atualizadas no app: ' + feitos.join(', ') : 'nada a trocar no app';
+}
+function ligarRompimentosExcel() {
+  ScriptApp.getProjectTriggers().forEach(function (g) { if (g.getHandlerFunction() === 'aplicarRompimentosExcel') ScriptApp.deleteTrigger(g); });
+  ScriptApp.newTrigger('aplicarRompimentosExcel').timeBased().everyMinutes(10).create();
+  Logger.log('Rompimentos do Excel -> app ligado (a cada 10 min). Agora: ' + aplicarRompimentosExcel());
+}
 function resposta(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
