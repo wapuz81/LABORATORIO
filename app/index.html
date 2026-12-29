@@ -79,6 +79,16 @@ table.romp input{width:100%;text-align:center;font-size:18px}
 @media (min-width:560px){.calc{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .calc div{display:flex;flex-direction:column;font-size:12px;color:var(--muted)}
 .calc b{font-size:17px;color:var(--fg)}
+.res{display:flex;flex-direction:column;gap:8px}
+.res h3{margin:6px 0 0;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.res .rg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.res .rc{background:var(--calc);border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:2px;font-variant-numeric:tabular-nums;min-width:0}
+.res .rc span{font-size:12px;font-weight:600;color:var(--accent);text-transform:uppercase;letter-spacing:.03em}
+.res .rc b{font-size:22px;color:var(--fg)}
+.res .rc small{font-size:12px;color:var(--muted)}
+.res .rc.ok{background:var(--ok-soft);border-color:color-mix(in srgb,var(--ok) 40%,var(--line))}.res .rc.ok span{color:var(--ok)}
+.res .rc.bad{background:var(--bad-soft);border-color:color-mix(in srgb,var(--bad) 40%,var(--line))}.res .rc.bad span{color:var(--bad)}
+.res .par{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-weight:700}
 .list{display:flex;flex-direction:column;gap:10px}
 .item{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;gap:12px;align-items:center;cursor:pointer;text-align:left;font:inherit;color:inherit;width:100%}
 .itemrow{display:flex;gap:8px;align-items:stretch}.itemrow .item{flex:1;min-width:0}.rmitem{flex:none;min-width:44px;padding:0 10px}
@@ -201,7 +211,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "60 (18/12)";
+const VERSAO_APP = "62 (29/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -299,7 +309,10 @@ function calcFuro(c,f){
   const gc=dSeca/dLab*100;                   // S = 15 / 8
   const ot=num(c.otima);
   const dh=h-ot;
-  return {areiaDesl,areiaCav,vol,dUmida,dSeca,gc:ok(gc)&&gc>0?gc:NaN,dh,
+  const p1=num(f.p1),p2=num(f.p2),t=num(f.tara);
+  const pu=p1-t,ps=p2-t,agua=pu-ps;          // frigideira: PU = P1 − T; PS = P2 − T; água = PU − PS
+  return {areiaDesl,areiaCav,vol,volCm3:vol*1000,dUmida,dSeca,gc:ok(gc)&&gc>0?gc:NaN,dh,h,ot,
+    pu:ok(pu)&&pu>0?pu:NaN,ps:ok(ps)&&ps>0?ps:NaN,agua:ok(agua)&&ps>0?agua:NaN,
     gcOk: ok(gc)?gc>=TOL.gcMin:null,
     hOk: ok(dh)?(dh>=TOL.hMin-1e-9&&dh<=TOL.hMax+1e-9):null};
 }
@@ -816,7 +829,7 @@ function desenharFuros(e){
           <p class="note" data-frig="${i}"></p>
         </details>
       </div>
-      <div class="calc" data-calc="${i}"></div>
+      <div class="res" data-calc="${i}"></div>
     </section>`).join("");
   box.querySelectorAll(".furo").forEach(card=>{
     const i=+card.dataset.i,f=e.furos[i];
@@ -837,17 +850,36 @@ function parecerFuro(c){
   if(!c.hOk)mot.push(c.dh>TOL.hMax?`umidade ${sn(c.dh)}% da ótima (máx. ${sn(TOL.hMax)}%)`:`umidade ${sn(c.dh)}% da ótima (mín. ${sn(TOL.hMin)}%)`);
   return `<div style="grid-column:1/-1">Parecer<b><span class="chip ${mot.length?"bad":"ok"}">${mot.length?"REPROVADO":"APROVADO"}</span>${mot.length?` <span style="font-size:13px;font-weight:400">${esc(mot.join("; "))}</span>`:""}</b></div>`;
 }
+// "Resultados calculados" do furo, em cartões (valor + fórmula), como no app da VDL
+function resultadosFuro(c){
+  const pos=v=>ok(v)&&v>0;
+  const card=(t,v,form,cls="")=>`<div class="rc ${cls}"><span>${t}</span><b>${v}</b><small>${form}</small></div>`;
+  const sn=v=>ok(v)?(v>=0?"+":"−")+fmt(Math.abs(v),1):"–";
+  const frig=pos(c.ps);
+  return `<h3>Umidade</h3><div class="rg">
+      ${card("Peso solo úmido (g)",frig?fmt(c.pu,1):"–","P1 − T")}
+      ${card("Peso solo seco (g)",frig?fmt(c.ps,1):"–","P2 − T")}
+      ${card("Peso da água (g)",frig?fmt(c.agua,1):"–","PU − PS")}
+      ${card("Umidade (%)",fmt(c.h,1),frig?"(água ÷ PS) × 100":"umidade de campo")}
+    </div>
+    <h3>Frasco de areia</h3><div class="rg">
+      ${card("Areia no furo (g)",pos(c.areiaCav)?fmt(c.areiaCav,1):"–","(antes − depois) − cone")}
+      ${card("Volume do furo (cm³)",pos(c.volCm3)?fmt(c.volCm3,2):"–","areia no furo ÷ dens. areia")}
+    </div>
+    <h3>Densidades</h3><div class="rg">
+      ${card("Dens. úmida corrigida (kg/m³)",pos(c.dUmida)?fmt(c.dUmida,0):"–","(solo úmido − retido) ÷ volume")}
+      ${card("Dens. seca (kg/m³)",pos(c.dSeca)?fmt(c.dSeca,0):"–","dens. úmida ÷ (1 + h/100)")}
+    </div>
+    <h3>Compactação</h3><div class="rg">
+      ${card("Grau de compactação (%)",fmt(c.gc,1),`dens. seca ÷ dens. máx. × 100 · mín. ${fmt(TOL.gcMin,0)}%`,c.gcOk==null?"":c.gcOk?"ok":"bad")}
+      ${card("Desvio de umidade (%)",sn(c.dh),`h − h ót. · ${sn(TOL.hMin)} a ${sn(TOL.hMax)}`,c.hOk==null?"":c.hOk?"ok":"bad")}
+    </div>`+parecerFuro(c).replace('<div style="grid-column:1/-1">Parecer<b>','<div class="par">Parecer: <b>');
+}
 function atualizarCalcs(e){
   e.furos.forEach((f,i)=>{
     const el=document.querySelector(`[data-calc="${i}"]`);if(!el)return;
     const c=calcFuro(e,f);
-    const gcChip=c.gcOk==null?'<span class="chip neutral">–</span>':`<span class="chip ${c.gcOk?"ok":"bad"}">${c.gcOk?"OK":"VERIF."}</span>`;
-    const hChip=c.hOk==null?'<span class="chip neutral">–</span>':`<span class="chip ${c.hOk?"ok":"bad"}">${(c.dh>=0?"+":"")+fmt(c.dh,1)}%</span>`;
-    el.innerHTML=`<div>Areia na cavidade<b>${fmt(c.areiaCav,0)} g</b></div>
-      <div>Dens. úmida<b>${fmt(c.dUmida,0)}</b></div>
-      <div>Dens. seca<b>${fmt(c.dSeca,0)}</b></div>
-      <div>Grau de compactação<b>${fmt(c.gc,1)}% ${gcChip}</b></div>
-      <div>Umidade × ótima<b>${hChip}</b></div>`+parecerFuro(c);
+    el.innerHTML=resultadosFuro(c);
     const fr=document.querySelector(`[data-frig="${i}"]`);
     if(fr){const f2=e.furos[i],h=umidFrig(f2);fr.textContent=ok(h)?`Água ${fmt(num(f2.p1)-num(f2.p2),0)} g ÷ solo seco ${fmt(num(f2.p2)-num(f2.tara),0)} g = ${fmt(h,1)}% (lançado em Umidade de campo)`:(f2.p1||f2.p2||f2.tara?"Preencha os três pesos (solo seco + frigideira maior que a tara).":"");}
   });
