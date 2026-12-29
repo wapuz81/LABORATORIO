@@ -857,10 +857,10 @@ function resultadosFuro(c){
   const sn=v=>ok(v)?(v>=0?"+":"−")+fmt(Math.abs(v),1):"–";
   const frig=pos(c.ps);
   return `<h3>Umidade</h3><div class="rg">
-      ${card("Peso solo úmido (g)",frig?fmt(c.pu,1):"–","P1 − T")}
-      ${card("Peso solo seco (g)",frig?fmt(c.ps,1):"–","P2 − T")}
-      ${card("Peso da água (g)",frig?fmt(c.agua,1):"–","PU − PS")}
-      ${card("Umidade (%)",fmt(c.h,1),frig?"(água ÷ PS) × 100":"umidade de campo")}
+      ${card("Peso solo úmido (g)",frig?fmt(c.pu,1):"–","(solo úmido + frigideira) − tara")}
+      ${card("Peso solo seco (g)",frig?fmt(c.ps,1):"–","(solo seco + frigideira) − tara")}
+      ${card("Peso da água (g)",frig?fmt(c.agua,1):"–","solo úmido − solo seco")}
+      ${card("Umidade (%)",fmt(c.h,1),frig?"água ÷ solo seco × 100":"umidade de campo")}
     </div>
     <h3>Frasco de areia</h3><div class="rg">
       ${card("Areia no furo (g)",pos(c.areiaCav)?fmt(c.areiaCav,1):"–","(antes − depois) − cone")}
