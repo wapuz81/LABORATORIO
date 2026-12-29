@@ -761,11 +761,51 @@ const FOTO_PEND_KEY="lab-fotos-pend", fotoCache={};
 function fotosPend(){try{return JSON.parse(localStorage.getItem(FOTO_PEND_KEY)||"[]")||[];}catch(x){return [];}}
 function fotosPendSalvar(l){try{localStorage.setItem(FOTO_PEND_KEY,JSON.stringify(l));return true;}catch(x){toast("Celular sem espaço para guardar a foto");return false;}}
 function temFotos(e){return (e.fotos||[]).length>0||fotosPend().some(p=>p.ensaio===e.id);}
-function reduzirFoto(arq){return new Promise((ok,erro)=>{const img=new Image(),u=URL.createObjectURL(arq);
-  img.onload=()=>{const M=1600,k=Math.min(1,M/Math.max(img.width,img.height)),cv=document.createElement("canvas");
-    cv.width=Math.round(img.width*k);cv.height=Math.round(img.height*k);cv.getContext("2d").drawImage(img,0,0,cv.width,cv.height);
-    URL.revokeObjectURL(u);ok(cv.toDataURL("image/jpeg",0.72));};
-  img.onerror=()=>{URL.revokeObjectURL(u);erro();};img.src=u;});}
+// Carimbo da foto, como as fotos de obra: logo do consórcio em cima à direita, mapa do local embaixo à esquerda
+// e descrição (ensaio, data/hora, endereço) embaixo à direita. GPS do celular; mapa e endereço do OpenStreetMap.
+// Sem GPS ou sem internet a foto sai sem mapa/endereço (usa a rua do ensaio).
+const carregaImg=src=>new Promise((ok,erro)=>{const i=new Image();i.crossOrigin="anonymous";i.onload=()=>ok(i);i.onerror=erro;i.src=src;});
+const comTempo=(p,ms)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error("tempo")),ms))]);
+function posicaoGPS(){return new Promise(ok=>{if(!navigator.geolocation)return ok(null);
+  navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude}),()=>ok(null),{enableHighAccuracy:true,timeout:10000,maximumAge:60000});});}
+async function enderecoOSM(g){
+  try{const r=await comTempo(fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=pt-BR&lat=${g.lat}&lon=${g.lon}`),6000);
+    const a=(await r.json()).address||{};
+    return [[a.house_number,a.road].filter(Boolean).join(" "),a.suburb||a.neighbourhood||a.quarter||"",a.city||a.town||a.village||"",a.state||""].filter(Boolean);}
+  catch(x){return [];}}
+async function mapaOSM(g,w,h){
+  const z=17,n=2**z,xt=(g.lon+180)/360*n,la=g.lat*Math.PI/180,yt=(1-Math.log(Math.tan(la)+1/Math.cos(la))/Math.PI)/2*n;
+  const cv=document.createElement("canvas");cv.width=w;cv.height=h;const c=cv.getContext("2d");c.fillStyle="#ddd";c.fillRect(0,0,w,h);
+  const px=xt*256,py=yt*256,x0=px-w/2,y0=py-h/2,tiles=[];
+  for(let tx=Math.floor(x0/256);tx<=Math.floor((x0+w)/256);tx++)for(let ty=Math.floor(y0/256);ty<=Math.floor((y0+h)/256);ty++)
+    tiles.push(comTempo(carregaImg(`https://tile.openstreetmap.org/${z}/${tx}/${ty}.png`),6000).then(im=>c.drawImage(im,tx*256-x0,ty*256-y0)).then(()=>1,()=>0));
+  if(!(await Promise.all(tiles)).some(Boolean))return null;
+  const cx=w/2,cy=h/2,r=Math.max(9,w*0.045);          // alfinete vermelho
+  c.fillStyle="#E53935";c.strokeStyle="#7f1d1d";c.lineWidth=2;c.beginPath();c.arc(cx,cy-r*1.4,r,Math.PI*0.85,Math.PI*0.15);c.lineTo(cx,cy);c.closePath();c.fill();c.stroke();
+  c.fillStyle="#fff";c.beginPath();c.arc(cx,cy-r*1.4,r*0.4,0,7);c.fill();
+  c.font=`${Math.max(9,Math.round(w*0.04))}px sans-serif`;c.fillStyle="rgba(255,255,255,.8)";const t="© OpenStreetMap";const tw=c.measureText(t).width;
+  c.fillRect(w-tw-6,h-Math.round(w*0.055),tw+6,Math.round(w*0.055));c.fillStyle="#333";c.fillText(t,w-tw-3,h-4);
+  return cv;}
+async function carimbarFoto(arq,e){
+  const u=URL.createObjectURL(arq);let img;try{img=await carregaImg(u);}finally{URL.revokeObjectURL(u);}
+  const agora=new Date(),gps=await posicaoGPS();
+  const M=1600,k=Math.min(1,M/Math.max(img.width,img.height)),W=Math.round(img.width*k),H=Math.round(img.height*k);
+  const mw=Math.round(W*0.24),mh=Math.round(H*0.30);
+  const [end,mp,logo]=await Promise.all([gps?enderecoOSM(gps):[],gps?mapaOSM(gps,mw,mh).catch(()=>null):null,carregaImg("logo-consorcio.png").catch(()=>null)]);
+  const cv=document.createElement("canvas");cv.width=W;cv.height=H;const c=cv.getContext("2d");c.drawImage(img,0,0,W,H);
+  const u0=Math.min(W,H)/100;                         // unidade de tamanho
+  if(logo){const lw=Math.round(W*0.42),lh=Math.round(lw*logo.height/logo.width),m=Math.round(u0*1.5);
+    c.globalAlpha=0.72;c.fillStyle="#fff";c.fillRect(W-lw-m*2,0,lw+m*2,lh+m*2);c.globalAlpha=0.9;c.drawImage(logo,W-lw-m,m,lw,lh);c.globalAlpha=1;}
+  if(mp){c.globalAlpha=0.9;c.drawImage(mp,0,H-mh);c.globalAlpha=1;}
+  const hora=agora.toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}).replace(",","");
+  const furo=(e.furos||[]).filter(f=>f.estaca).map(f=>f.estaca).slice(0,3).join(", ");
+  const linhas=[`${rotTag(e)}${furo?" · "+furo:""}`,hora].concat(end.length?end:[e.rua||e.local||""]).filter(Boolean);
+  if(gps)linhas.push(`${gps.lat.toFixed(5)}, ${gps.lon.toFixed(5)}`);
+  const fs=Math.round(u0*3.4);c.font=`${fs}px sans-serif`;c.textAlign="right";c.textBaseline="bottom";
+  c.shadowColor="rgba(0,0,0,.85)";c.shadowBlur=fs*0.25;c.lineWidth=Math.max(2,fs*0.12);c.strokeStyle="rgba(0,0,0,.55)";c.fillStyle="#fff";
+  linhas.reverse().forEach((t,i)=>{const y=H-u0*2-i*fs*1.12;c.strokeText(t,W-u0*2,y);c.fillText(t,W-u0*2,y);});
+  return cv.toDataURL("image/jpeg",0.75);
+}
 function nomeFoto(e){const n=(e.fotos||[]).length+fotosPend().filter(p=>p.ensaio===e.id).length+1;
   return `${(e.data||"").replace(/-/g,"").slice(2)} - ${rotTag(e)} - foto ${n}`.replace(/[\\\/:*?"<>|]/g," ");}
 function fotoPendente(e,dataURL){const l=fotosPend();const id="p"+Date.now().toString(36);
@@ -831,7 +871,8 @@ function ligarRodape(e){
     if(ev.target.checked)$("#c_obs").focus();else if(e.obs){e.obs="";$("#c_obs").value="";tocou(e);salvar();}};
   $("#k_foto").onchange=ev=>{$("#b_foto").hidden=!ev.target.checked;};
   $("#c_foto").onchange=async ev=>{const arq=ev.target.files&&ev.target.files[0];ev.target.value="";if(!arq)return;
-    try{const d=await reduzirFoto(arq);fotoPendente(e,d);desenharFotos(e);enviarFotosPend();}
+    toast("Preparando a foto (local, mapa e logo)...");
+    try{const d=await carimbarFoto(arq,e);fotoPendente(e,d);desenharFotos(e);enviarFotosPend();}
     catch(x){toast("Não consegui ler a foto");}};
   desenharFotos(e);
   $("#c_nota").oninput=ev=>anotacao(e.id,ev.target.value);
