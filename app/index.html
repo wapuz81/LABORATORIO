@@ -80,7 +80,7 @@ table.romp input{width:100%;text-align:center;font-size:18px}
 .calc div{display:flex;flex-direction:column;font-size:12px;color:var(--muted)}
 .calc b{font-size:17px;color:var(--fg)}
 .res{display:flex;flex-direction:column;gap:8px}
-.res h3{margin:6px 0 0;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.res h3{margin:10px 0 0;padding-top:10px;border-top:1px solid var(--line);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .res .rg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .res .rc{background:var(--calc);border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:2px;font-variant-numeric:tabular-nums;min-width:0}
 .res .rc span{font-size:12px;font-weight:600;color:var(--accent);text-transform:uppercase;letter-spacing:.03em}
@@ -815,21 +815,32 @@ function desenharFuros(e){
         <label class="f">Estaca<input data-k="estaca" value="${esc(f.estaca)}" placeholder="807+00" inputmode="text"></label>
         <label class="f">Altura da camada <span class="u">(cm)</span><input data-k="altura" class="num" inputmode="decimal" value="${esc(f.altura)}"></label>
         <div class="full"><div class="seg" role="group" aria-label="Posição do furo">${["LE","Eixo","LD"].map(p=>`<button type="button" data-pos="${p}" aria-pressed="${f.posicao===p}">${p}</button>`).join("")}</div></div>
-        <label class="f">Peso frasco antes <span class="u">(g)</span><input data-k="antes" class="num" inputmode="decimal" value="${esc(f.antes)}"></label>
-        <label class="f">Peso frasco depois <span class="u">(g)</span><input data-k="depois" class="num" inputmode="decimal" value="${esc(f.depois)}"></label>
-        <label class="f">Solo úmido retirado <span class="u">(g)</span><input data-k="material" class="num" inputmode="decimal" value="${esc(f.material)}"></label>
-        <label class="f">Retido na 3/4" <span class="u">(g, se houver)</span><input data-k="retido" class="num" inputmode="decimal" value="${esc(f.retido)}"></label>
-        <label class="f">Umidade de campo <span class="u">(%)</span><input data-k="umidade" class="num" inputmode="decimal" value="${esc(f.umidade)}"></label>
-        <details class="full"${f.p1||f.p2||f.tara?" open":""}><summary class="note">Umidade pela frigideira (opcional: o app calcula a umidade)</summary>
-          <div class="grid g3" style="margin-top:8px">
-            <label class="f">Solo úmido + frigideira <span class="u">(g)</span><input data-k="p1" class="num" inputmode="decimal" value="${esc(f.p1)}"></label>
-            <label class="f">Solo seco + frigideira <span class="u">(g)</span><input data-k="p2" class="num" inputmode="decimal" value="${esc(f.p2)}"></label>
-            <label class="f">Tara da frigideira <span class="u">(g)</span><input data-k="tara" class="num" inputmode="decimal" value="${esc(f.tara)}"></label>
-          </div>
-          <p class="note" data-frig="${i}"></p>
-        </details>
       </div>
-      <div class="res" data-calc="${i}"></div>
+      <div class="res">
+        <h3>Umidade (frigideira)</h3>
+        <div class="grid g3">
+          <label class="f">Solo úmido + frigideira <span class="u">(g)</span><input data-k="p1" class="num" inputmode="decimal" value="${esc(f.p1)}"></label>
+          <label class="f">Solo seco + frigideira <span class="u">(g)</span><input data-k="p2" class="num" inputmode="decimal" value="${esc(f.p2)}"></label>
+          <label class="f">Tara da frigideira <span class="u">(g)</span><input data-k="tara" class="num" inputmode="decimal" value="${esc(f.tara)}"></label>
+        </div>
+        <div class="grid"><label class="f">Umidade de campo <span class="u">(%, sai da frigideira ou digite)</span><input data-k="umidade" class="num" inputmode="decimal" value="${esc(f.umidade)}"></label></div>
+        <div class="rg" data-r="umid"></div>
+        <h3>Frasco de areia</h3>
+        <div class="grid">
+          <label class="f">Peso frasco antes <span class="u">(g)</span><input data-k="antes" class="num" inputmode="decimal" value="${esc(f.antes)}"></label>
+          <label class="f">Peso frasco depois <span class="u">(g)</span><input data-k="depois" class="num" inputmode="decimal" value="${esc(f.depois)}"></label>
+        </div>
+        <div class="rg" data-r="areia"></div>
+        <h3>Densidades</h3>
+        <div class="grid">
+          <label class="f">Solo úmido retirado <span class="u">(g)</span><input data-k="material" class="num" inputmode="decimal" value="${esc(f.material)}"></label>
+          <label class="f">Retido na 3/4" <span class="u">(g, se houver)</span><input data-k="retido" class="num" inputmode="decimal" value="${esc(f.retido)}"></label>
+        </div>
+        <div class="rg" data-r="dens"></div>
+        <h3>Compactação</h3>
+        <div class="rg" data-r="comp"></div>
+        <div data-r="par"></div>
+      </div>
     </section>`).join("");
   box.querySelectorAll(".furo").forEach(card=>{
     const i=+card.dataset.i,f=e.furos[i];
@@ -856,30 +867,24 @@ function resultadosFuro(c){
   const card=(t,v,form,cls="")=>`<div class="rc ${cls}"><span>${t}</span><b>${v}</b><small>${form}</small></div>`;
   const sn=v=>ok(v)?(v>=0?"+":"−")+fmt(Math.abs(v),1):"–";
   const frig=pos(c.ps);
-  return `<h3>Umidade</h3><div class="rg">
-      ${card("Peso solo úmido (g)",frig?fmt(c.pu,1):"–","(solo úmido + frigideira) − tara")}
-      ${card("Peso solo seco (g)",frig?fmt(c.ps,1):"–","(solo seco + frigideira) − tara")}
-      ${card("Peso da água (g)",frig?fmt(c.agua,1):"–","solo úmido − solo seco")}
-      ${card("Umidade (%)",fmt(c.h,1),frig?"água ÷ solo seco × 100":"umidade de campo")}
-    </div>
-    <h3>Frasco de areia</h3><div class="rg">
-      ${card("Areia no furo (g)",pos(c.areiaCav)?fmt(c.areiaCav,1):"–","(antes − depois) − cone")}
-      ${card("Volume do furo (cm³)",pos(c.volCm3)?fmt(c.volCm3,2):"–","areia no furo ÷ dens. areia")}
-    </div>
-    <h3>Densidades</h3><div class="rg">
-      ${card("Dens. úmida corrigida (kg/m³)",pos(c.dUmida)?fmt(c.dUmida,0):"–","(solo úmido − retido) ÷ volume")}
-      ${card("Dens. seca (kg/m³)",pos(c.dSeca)?fmt(c.dSeca,0):"–","dens. úmida ÷ (1 + h/100)")}
-    </div>
-    <h3>Compactação</h3><div class="rg">
-      ${card("Grau de compactação (%)",fmt(c.gc,1),`dens. seca ÷ dens. máx. × 100 · mín. ${fmt(TOL.gcMin,0)}%`,c.gcOk==null?"":c.gcOk?"ok":"bad")}
-      ${card("Desvio de umidade (%)",sn(c.dh),`h − h ót. · ${sn(TOL.hMin)} a ${sn(TOL.hMax)}`,c.hOk==null?"":c.hOk?"ok":"bad")}
-    </div>`+parecerFuro(c).replace('<div style="grid-column:1/-1">Parecer<b>','<div class="par">Parecer: <b>');
+  return {
+    umid:card("Peso solo úmido (g)",frig?fmt(c.pu,1):"–","(solo úmido + frigideira) − tara")
+      +card("Peso solo seco (g)",frig?fmt(c.ps,1):"–","(solo seco + frigideira) − tara")
+      +card("Peso da água (g)",frig?fmt(c.agua,1):"–","solo úmido − solo seco")
+      +card("Umidade (%)",fmt(c.h,1),frig?"água ÷ solo seco × 100":"umidade de campo digitada"),
+    areia:card("Areia no furo (g)",pos(c.areiaCav)?fmt(c.areiaCav,1):"–","(antes − depois) − areia no cone")
+      +card("Volume do furo (cm³)",pos(c.volCm3)?fmt(c.volCm3,2):"–","areia no furo ÷ densidade da areia"),
+    dens:card("Dens. úmida corrigida (kg/m³)",pos(c.dUmida)?fmt(c.dUmida,0):"–","(solo úmido − retido) ÷ volume")
+      +card("Dens. seca (kg/m³)",pos(c.dSeca)?fmt(c.dSeca,0):"–","dens. úmida ÷ (1 + umidade/100)"),
+    comp:card("Grau de compactação (%)",fmt(c.gc,1),`dens. seca ÷ dens. máx. × 100 · mín. ${fmt(TOL.gcMin,0)}%`,c.gcOk==null?"":c.gcOk?"ok":"bad")
+      +card("Desvio de umidade (%)",sn(c.dh),`umidade − ótima · ${sn(TOL.hMin)} a ${sn(TOL.hMax)}`,c.hOk==null?"":c.hOk?"ok":"bad"),
+    par:parecerFuro(c).replace('<div style="grid-column:1/-1">Parecer<b>','<div class="par">Parecer: <b>')};
 }
 function atualizarCalcs(e){
   e.furos.forEach((f,i)=>{
-    const el=document.querySelector(`[data-calc="${i}"]`);if(!el)return;
-    const c=calcFuro(e,f);
-    el.innerHTML=resultadosFuro(c);
+    const card=document.querySelector(`.furo[data-i="${i}"]`);if(!card)return;
+    const r=resultadosFuro(calcFuro(e,f));
+    card.querySelectorAll("[data-r]").forEach(el=>{el.innerHTML=r[el.dataset.r]||"";});
     const fr=document.querySelector(`[data-frig="${i}"]`);
     if(fr){const f2=e.furos[i],h=umidFrig(f2);fr.textContent=ok(h)?`Água ${fmt(num(f2.p1)-num(f2.p2),0)} g ÷ solo seco ${fmt(num(f2.p2)-num(f2.tara),0)} g = ${fmt(h,1)}% (lançado em Umidade de campo)`:(f2.p1||f2.p2||f2.tara?"Preencha os três pesos (solo seco + frigideira maior que a tara).":"");}
   });
