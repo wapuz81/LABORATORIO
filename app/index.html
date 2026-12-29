@@ -93,6 +93,7 @@ table.romp input{width:100%;text-align:center;font-size:18px}
 .rf-h{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .rf-v{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--muted)}.rf-v b{color:var(--fg)}.rf-v b.tbad{color:var(--bad)}
 .rf-m{font-size:14px;color:var(--bad);font-weight:600}
+.chk{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--fg);min-height:44px}.chk input{width:22px;height:22px;flex:none}
 .list{display:flex;flex-direction:column;gap:10px}
 .item{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;gap:12px;align-items:center;cursor:pointer;text-align:left;font:inherit;color:inherit;width:100%}
 .itemrow{display:flex;gap:8px;align-items:stretch}.itemrow .item{flex:1;min-width:0}.rmitem{flex:none;min-width:44px;padding:0 10px}
@@ -842,7 +843,8 @@ function desenharFuros(e){
         <h3>Densidades</h3>
         <div class="grid">
           <label class="f">Solo úmido retirado <span class="u">(g)</span><input data-k="material" class="num" inputmode="decimal" value="${esc(f.material)}"></label>
-          <label class="f">Retido na 3/4" <span class="u">(g, se houver)</span><input data-k="retido" class="num" inputmode="decimal" value="${esc(f.retido)}"></label>
+          <div class="f full"><label class="chk"><input type="checkbox" data-ret${f.retido?" checked":""}> Tem material retido na peneira 3/4"</label>
+            <label class="f" data-retbox${f.retido?"":" hidden"}>Retido na 3/4" <span class="u">(g)</span><input data-k="retido" class="num" inputmode="decimal" value="${esc(f.retido)}"></label></div>
         </div>
         <div class="rg" data-r="dens"></div>
         <h3>Compactação</h3>
@@ -855,6 +857,10 @@ function desenharFuros(e){
     card.querySelectorAll("input[data-k]").forEach(inp=>inp.oninput=()=>{f[inp.dataset.k]=inp.value;
       if(["p1","p2","tara"].includes(inp.dataset.k)){const h=umidFrig(f);if(ok(h)){f.umidade=fmtIn(h);card.querySelector('input[data-k="umidade"]').value=f.umidade;}}
       tocou(e);salvar();atualizarCalcs(e);});
+    const cr=card.querySelector("[data-ret]"),bx=card.querySelector("[data-retbox]");
+    cr.onchange=()=>{bx.hidden=!cr.checked;
+      if(cr.checked)bx.querySelector("input").focus();
+      else if(f.retido){f.retido="";bx.querySelector("input").value="";tocou(e);salvar();atualizarCalcs(e);}};
     card.querySelectorAll("[data-pos]").forEach(b=>b.onclick=()=>{f.posicao=b.dataset.pos;tocou(e);salvar();card.querySelectorAll("[data-pos]").forEach(x=>x.setAttribute("aria-pressed",x===b));});
     const rm=card.querySelector("[data-rm]");if(rm)rm.onclick=()=>{e.furos.splice(i,1);tocou(e,false);salvar();desenharFuros(e);};
   });
