@@ -89,6 +89,10 @@ table.romp input{width:100%;text-align:center;font-size:18px}
 .res .rc.ok{background:var(--ok-soft);border-color:color-mix(in srgb,var(--ok) 40%,var(--line))}.res .rc.ok span{color:var(--ok)}
 .res .rc.bad{background:var(--bad-soft);border-color:color-mix(in srgb,var(--bad) 40%,var(--line))}.res .rc.bad span{color:var(--bad)}
 .res .par{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-weight:700}
+.rf{display:flex;flex-direction:column;gap:4px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.rf-h{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.rf-v{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--muted)}.rf-v b{color:var(--fg)}.rf-v b.tbad{color:var(--bad)}
+.rf-m{font-size:14px;color:var(--bad);font-weight:600}
 .list{display:flex;flex-direction:column;gap:10px}
 .item{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;gap:12px;align-items:center;cursor:pointer;text-align:left;font:inherit;color:inherit;width:100%}
 .itemrow{display:flex;gap:8px;align-items:stretch}.itemrow .item{flex:1;min-width:0}.rmitem{flex:none;min-width:44px;padding:0 10px}
@@ -790,7 +794,10 @@ function telaDens(id){
     <h2>Furos</h2>
     <div class="list" id="furos"></div>
     <div><button class="btn" type="button" id="addFuro">+ Adicionar furo</button></div>
-    ${rodapeEnsaio(e)}`;
+    <h2>Resultado final</h2>
+    <section class="card" id="resFinal"></section>
+    ${rodapeEnsaio(e)}
+    <button class="btn primary" type="button" id="btnConcluir">Concluir ensaio</button>`;
   ligarComuns(e,()=>{$("#titulo").textContent=`Densidade in situ · R${e.registro||"?"}`;desenharFuros(e);});
   ["otima","densLab","densReal","areiaCone","densAreia"].forEach(k=>{$("#c_"+k).oninput=ev=>{e[k]=ev.target.value;tocou(e);
     if(k==="densLab"||k==="densReal"||k==="otima"){const m=material(e.material,e.procedencia);if(m){m[k]=ev.target.value;}}
@@ -800,7 +807,8 @@ function telaDens(id){
     const cards=document.querySelectorAll(".furo");cards[cards.length-1].scrollIntoView({behavior:"smooth",block:"start"});};
   ligarRodape(e);
   desenharFuros(e);
-  setBar([{t:"Concluir",cls:"primary",f:()=>concluir(e)}]);
+  $("#btnConcluir").onclick=()=>concluir(e);
+  setBar(null); // Concluir fica no fim da tela, depois do resultado final
 }
 function tocou(e,preencheu=true){
   if(preencheu)e.preenchido=true;
@@ -853,12 +861,16 @@ function desenharFuros(e){
   atualizarCalcs(e);
 }
 // parecer de aceitação do furo (GC e umidade), com o motivo
-function parecerFuro(c){
-  if(c.gcOk==null||c.hOk==null)return "";
+function motivosFuro(c){
   const sn=v=>(v>=0?"+":"−")+fmt(Math.abs(v),1);
   const mot=[];
-  if(!c.gcOk)mot.push(`GC ${fmt(c.gc,1)}% (mín. ${fmt(TOL.gcMin,0)}%)`);
-  if(!c.hOk)mot.push(c.dh>TOL.hMax?`umidade ${sn(c.dh)}% da ótima (máx. ${sn(TOL.hMax)}%)`:`umidade ${sn(c.dh)}% da ótima (mín. ${sn(TOL.hMin)}%)`);
+  if(c.gcOk===false)mot.push(`grau de compactação ${fmt(c.gc,1)}%, abaixo do mínimo de ${fmt(TOL.gcMin,0)}%`);
+  if(c.hOk===false)mot.push(c.dh>TOL.hMax?`umidade ${sn(c.dh)}% acima da ótima (máx. ${sn(TOL.hMax)}%)`:`umidade ${sn(c.dh)}% abaixo da ótima (mín. ${sn(TOL.hMin)}%)`);
+  return mot;
+}
+function parecerFuro(c){
+  if(c.gcOk==null||c.hOk==null)return "";
+  const mot=motivosFuro(c);
   return `<div style="grid-column:1/-1">Parecer<b><span class="chip ${mot.length?"bad":"ok"}">${mot.length?"REPROVADO":"APROVADO"}</span>${mot.length?` <span style="font-size:13px;font-weight:400">${esc(mot.join("; "))}</span>`:""}</b></div>`;
 }
 // "Resultados calculados" do furo, em cartões (valor + fórmula), como no app da VDL
@@ -880,6 +892,23 @@ function resultadosFuro(c){
       +card("Desvio de umidade (%)",sn(c.dh),`umidade − ótima · ${sn(TOL.hMin)} a ${sn(TOL.hMax)}`,c.hOk==null?"":c.hOk?"ok":"bad"),
     par:parecerFuro(c).replace('<div style="grid-column:1/-1">Parecer<b>','<div class="par">Parecer: <b>')};
 }
+// Resultado final do ensaio: GC e umidade de cada furo, parecer e motivo quando reprova
+function resultadoFinal(e){
+  const sn=v=>ok(v)?(v>=0?"+":"−")+fmt(Math.abs(v),1):"–";
+  let rep=0,inc=0;
+  const linhas=e.furos.map((f,i)=>{
+    const c=calcFuro(e,f),fim=c.gcOk!=null&&c.hOk!=null,mot=motivosFuro(c);
+    if(!fim)inc++;else if(mot.length)rep++;
+    const chip=!fim?'<span class="chip neutral">INCOMPLETO</span>':`<span class="chip ${mot.length?"bad":"ok"}">${mot.length?"REPROVADO":"APROVADO"}</span>`;
+    const id=[f.estaca,f.posicao].filter(Boolean).join(" ");
+    return `<div class="rf"><div class="rf-h"><b>Furo ${i+1}</b>${id?` <span class="note">${esc(id)}</span>`:""} ${chip}</div>
+      <div class="rf-v"><span>Grau de compactação <b class="${c.gcOk===false?"tbad":""}">${fmt(c.gc,1)}%</b></span><span>Umidade <b>${fmt(c.h,1)}%</b> (ótima ${fmt(c.ot,1)}%, desvio <b class="${c.hOk===false?"tbad":""}">${sn(c.dh)}%</b>)</span></div>
+      ${mot.length?`<div class="rf-m">Motivo: ${esc(mot.join("; "))}.</div>`:""}</div>`;
+  }).join("");
+  const n=e.furos.length;
+  const geral=inc===n?'<span class="chip neutral">Preencha os furos</span>':rep?`<span class="chip bad">REPROVADO</span> <span class="note">${rep} de ${n} furo(s) reprovado(s)</span>`:inc?`<span class="chip neutral">FALTA COMPLETAR</span> <span class="note">${inc} furo(s) incompleto(s)</span>`:'<span class="chip ok">APROVADO</span> <span class="note">todos os furos</span>';
+  return linhas+`<div class="par">Ensaio: ${geral}</div><p class="note">Confira o resultado e depois toque em "Concluir ensaio".</p>`;
+}
 function atualizarCalcs(e){
   e.furos.forEach((f,i)=>{
     const card=document.querySelector(`.furo[data-i="${i}"]`);if(!card)return;
@@ -888,6 +917,7 @@ function atualizarCalcs(e){
     const fr=document.querySelector(`[data-frig="${i}"]`);
     if(fr){const f2=e.furos[i],h=umidFrig(f2);fr.textContent=ok(h)?`Água ${fmt(num(f2.p1)-num(f2.p2),0)} g ÷ solo seco ${fmt(num(f2.p2)-num(f2.tara),0)} g = ${fmt(h,1)}% (lançado em Umidade de campo)`:(f2.p1||f2.p2||f2.tara?"Preencha os três pesos (solo seco + frigideira maior que a tara).":"");}
   });
+  const box=document.getElementById("resFinal");if(box)box.innerHTML=resultadoFinal(e);
 }
 
 /* ================= Tela: Viga Benkelman ================= */
