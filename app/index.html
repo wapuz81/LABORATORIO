@@ -95,6 +95,7 @@ table.romp input{width:100%;text-align:center;font-size:18px}
 .rf-m{font-size:14px;color:var(--bad);font-weight:600}
 .chk .u{color:var(--muted);font-size:13px}
 .chk{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--fg);min-height:44px}.chk input{width:22px;height:22px;flex:none}
+.fotos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.fotos figure{margin:0;display:flex;flex-direction:column;gap:4px}.fotos img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:var(--sunk)}.fotos figcaption{font-size:12px;color:var(--muted)}
 .list{display:flex;flex-direction:column;gap:10px}
 .item{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;gap:12px;align-items:center;cursor:pointer;text-align:left;font:inherit;color:inherit;width:100%}
 .itemrow{display:flex;gap:8px;align-items:stretch}.itemrow .item{flex:1;min-width:0}.rmitem{flex:none;min-width:44px;padding:0 10px}
@@ -754,6 +755,49 @@ function ligarComuns(e,aoMudar){
       ["otima","densLab","densReal"].forEach(x=>{e[x]=m&&m[x]!==""&&m[x]!=null?fmtIn(m[x]):"";const i=document.getElementById("c_"+x);if(i)i.value=e[x];});}
     tocou(e);salvar();aoMudar&&aoMudar(k);});});
 }
+// ===== Fotos do ensaio: reduzidas no celular, sobem para LANCADOR APP CAMPO\FOTOS (Apps Script acao:'foto').
+// No ensaio fica só a lista e.fotos [{fotoId,nome,em}]; a foto que ainda não subiu espera em "lab-fotos-pend".
+const FOTO_PEND_KEY="lab-fotos-pend", fotoCache={};
+function fotosPend(){try{return JSON.parse(localStorage.getItem(FOTO_PEND_KEY)||"[]")||[];}catch(x){return [];}}
+function fotosPendSalvar(l){try{localStorage.setItem(FOTO_PEND_KEY,JSON.stringify(l));return true;}catch(x){toast("Celular sem espaço para guardar a foto");return false;}}
+function temFotos(e){return (e.fotos||[]).length>0||fotosPend().some(p=>p.ensaio===e.id);}
+function reduzirFoto(arq){return new Promise((ok,erro)=>{const img=new Image(),u=URL.createObjectURL(arq);
+  img.onload=()=>{const M=1600,k=Math.min(1,M/Math.max(img.width,img.height)),cv=document.createElement("canvas");
+    cv.width=Math.round(img.width*k);cv.height=Math.round(img.height*k);cv.getContext("2d").drawImage(img,0,0,cv.width,cv.height);
+    URL.revokeObjectURL(u);ok(cv.toDataURL("image/jpeg",0.72));};
+  img.onerror=()=>{URL.revokeObjectURL(u);erro();};img.src=u;});}
+function nomeFoto(e){const n=(e.fotos||[]).length+fotosPend().filter(p=>p.ensaio===e.id).length+1;
+  return `${(e.data||"").replace(/-/g,"").slice(2)} - ${rotTag(e)} - foto ${n}`.replace(/[\\\/:*?"<>|]/g," ");}
+function fotoPendente(e,dataURL){const l=fotosPend();const id="p"+Date.now().toString(36);
+  l.push({id,ensaio:e.id,nome:nomeFoto(e),dados:dataURL,em:Date.now()});if(fotosPendSalvar(l)){fotoCache[id]=dataURL;tocou(e);salvar();}}
+let enviandoFotos=false;
+async function enviarFotosPend(){
+  const c=envioCfg();if(enviandoFotos||!c.url||!c.chave||navigator.onLine===false)return;
+  enviandoFotos=true;
+  try{for(const p of fotosPend()){
+    const e=DB.ensaios.find(x=>x.id===p.ensaio);
+    if(!e){fotosPendSalvar(fotosPend().filter(x=>x.id!==p.id));continue;}
+    let j;try{j=await chamarGoogle({acao:"foto",nome:p.nome,base64:p.dados.split(",")[1]});}catch(x){break;}
+    if(!j||!j.ok||!j.fotoId){if(j&&/acao|conteudo|JSON|Unexpected/i.test(j.erro||""))toast("Foto não subiu: falta colar o código novo do Google");break;}
+    fotoCache[j.fotoId]=p.dados;
+    e.fotos=(e.fotos||[]).concat([{fotoId:j.fotoId,nome:j.nome||p.nome,em:p.em}]);tocou(e);
+    fotosPendSalvar(fotosPend().filter(x=>x.id!==p.id));salvar();
+    if(document.getElementById("fotos"))desenharFotos(e);
+  }}finally{enviandoFotos=false;}
+}
+async function verFoto(id,img){
+  if(fotoCache[id]){img.src=fotoCache[id];return;}
+  try{const j=await chamarGoogle({acao:"verfoto",id});if(j&&j.ok&&j.base64){fotoCache[id]="data:image/jpeg;base64,"+j.base64;img.src=fotoCache[id];}}catch(x){}
+}
+function desenharFotos(e){
+  const box=document.getElementById("fotos");if(!box)return;
+  const pend=fotosPend().filter(p=>p.ensaio===e.id);
+  box.innerHTML=(e.fotos||[]).map((f,i)=>`<figure><img alt="${esc(f.nome)}" data-fid="${esc(f.fotoId)}"><figcaption>${esc(f.nome)}</figcaption><button class="btn small danger" type="button" data-frm="${i}">Tirar</button></figure>`).join("")
+    +pend.map(p=>`<figure><img alt="" src="${p.dados}"><figcaption>${esc(p.nome)} · esperando internet</figcaption><button class="btn small danger" type="button" data-prm="${esc(p.id)}">Tirar</button></figure>`).join("");
+  box.querySelectorAll("img[data-fid]").forEach(im=>verFoto(im.dataset.fid,im));
+  box.querySelectorAll("[data-frm]").forEach(b=>b.onclick=()=>{e.fotos.splice(+b.dataset.frm,1);tocou(e);salvar();desenharFotos(e);});
+  box.querySelectorAll("[data-prm]").forEach(b=>b.onclick=()=>{fotosPendSalvar(fotosPend().filter(x=>x.id!==b.dataset.prm));desenharFotos(e);});
+}
 // Anotação pessoal: guardada só neste aparelho (fora do ensaio), não sincroniza nem vai para o PC
 const NOTA_KEY="lab-anotacoes";
 function anotacao(id,txt){
@@ -768,6 +812,9 @@ function rodapeEnsaio(e){
         <label class="f" id="b_obs"${e.obs?"":" hidden"}>Observação<textarea id="c_obs" rows="2">${esc(e.obs)}</textarea></label></div>
       <div class="f"><label class="chk"><input type="checkbox" id="k_nota"${anotacao(e.id)?" checked":""}> Anotação pessoal <span class="u">(fica só neste celular)</span></label>
         <label class="f" id="b_nota"${anotacao(e.id)?"":" hidden"}>Anotação pessoal<textarea id="c_nota" rows="2" placeholder="Lembretes seus. Não vai para a planilha nem para os outros celulares.">${esc(anotacao(e.id))}</textarea></label></div>
+      <div class="f"><label class="chk"><input type="checkbox" id="k_foto"${temFotos(e)?" checked":""}> Anexar foto <span class="u">(vai para a pasta FOTOS no Drive)</span></label>
+        <div id="b_foto" class="f"${temFotos(e)?"":" hidden"}><div class="fotos" id="fotos"></div>
+          <label class="btn small" style="align-self:flex-start">+ Foto<input type="file" accept="image/*" id="c_foto" hidden></label></div></div>
       <label class="f">Laboratorista<input id="c_lab" value="${esc(e.laboratorista||"")}"></label>
       ${confirmando===e.id?`<div class="confirm"><b>Apagar este ensaio?</b><span class="note">${compartilhavel(e)?"Ele sai de todos os celulares e vai para a Lixeira (dá para restaurar).":"Se ainda não foi exportado, os dados se perdem."}</span>
         <div class="row"><button class="btn danger" type="button" id="apSim">Apagar</button><button class="btn" type="button" id="apNao">Cancelar</button></div></div>`
@@ -782,6 +829,11 @@ function ligarRodape(e){
   $("#c_obs").oninput=ev=>{e.obs=ev.target.value;tocou(e);salvar();};
   $("#k_obs").onchange=ev=>{$("#b_obs").hidden=!ev.target.checked;
     if(ev.target.checked)$("#c_obs").focus();else if(e.obs){e.obs="";$("#c_obs").value="";tocou(e);salvar();}};
+  $("#k_foto").onchange=ev=>{$("#b_foto").hidden=!ev.target.checked;};
+  $("#c_foto").onchange=async ev=>{const arq=ev.target.files&&ev.target.files[0];ev.target.value="";if(!arq)return;
+    try{const d=await reduzirFoto(arq);fotoPendente(e,d);desenharFotos(e);enviarFotosPend();}
+    catch(x){toast("Não consegui ler a foto");}};
+  desenharFotos(e);
   $("#c_nota").oninput=ev=>anotacao(e.id,ev.target.value);
   $("#k_nota").onchange=ev=>{$("#b_nota").hidden=!ev.target.checked;
     if(ev.target.checked)$("#c_nota").focus();else{anotacao(e.id,"");$("#c_nota").value="";}};
@@ -1743,7 +1795,7 @@ async function sincronizar(avisar){
   if(!garantirSenha(c,avisar))return;
   if(sincronizando){syncDeNovo=true;return;}
   if(navigator.onLine===false){if(avisar)toast("Sem internet: os ensaios sobem sozinhos quando o sinal voltar");return;}
-  sincronizando=true;
+  sincronizando=true;enviarFotosPend();
   const erro=j=>{
     if(j&&!j.ok&&/chave|senha/i.test(j.erro||"")){envioSalvar({url:c.url,chave:""});if(avisar)toast("Senha errada; toque de novo para digitar");return true;}
     if(!j||!j.ok){DB.syncErro=/sync|conteudo|JSON|Unexpected/i.test(j&&j.erro||"")?"O código do Google ainda é o antigo (falta colar o novo)":(j&&j.erro||"erro");salvar();if(avisar)toast("Não sincronizou: "+DB.syncErro);if(tela.nome==="lista")render();return true;}

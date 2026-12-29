@@ -45,6 +45,8 @@ function doPost(e) {
     if (d.acao === 'lixeira') return resposta(listarLixeira(quem));
     if (d.acao === 'restaurar') return resposta(restaurar(String(d.id || ''), quem));
     if (d.acao === 'pedir' || d.acao === 'liberar' || d.acao === 'recusar') return resposta(pedidoCorrecao(d, quem));
+    if (d.acao === 'foto') return resposta(salvarFoto(d));
+    if (d.acao === 'verfoto') return resposta(lerFoto(String(d.id || '')));
     var conteudo = String(d.conteudo || '');
     var pac = JSON.parse(conteudo);                       // precisa ser um JSON do app
     if (pac.app !== 'ensaios-campo-trincheira') return resposta({ ok: false, erro: 'arquivo não é do app' });
@@ -412,3 +414,26 @@ function ligarBackupDiario() {
   Logger.log('Cópia diária ligada (23h). Primeira cópia feita na pasta ' + PASTA_BACKUP);
 }
 function resposta(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+// ---------- Fotos dos ensaios (29/12): o app manda a foto já reduzida (JPEG em base64) ----------
+// Ficam na pasta FOTOS, ao lado da ENTRADA (criada sozinha). Ninguém precisa ter acesso ao Drive: o app pede a foto por aqui.
+var PASTA_FOTOS = 'FOTOS';
+function pastaFotos() {
+  var raiz = DriveApp.getFolderById(PASTA_ENTRADA).getParents().next();
+  var it = raiz.getFoldersByName(PASTA_FOTOS);
+  return it.hasNext() ? it.next() : raiz.createFolder(PASTA_FOTOS);
+}
+function salvarFoto(d) {
+  var b64 = String(d.base64 || '');
+  if (!b64) return { ok: false, erro: 'foto vazia' };
+  if (b64.length > 8000000) return { ok: false, erro: 'foto grande demais' };
+  var nome = String(d.nome || 'foto').replace(/[\\\/:*?"<>|]/g, ' ').slice(0, 100) + '.jpg';
+  var f = pastaFotos().createFile(Utilities.newBlob(Utilities.base64Decode(b64), 'image/jpeg', nome));
+  return { ok: true, fotoId: f.getId(), nome: nome };
+}
+function lerFoto(id) {
+  if (!id) return { ok: false, erro: 'sem id' };
+  var f = DriveApp.getFileById(id), pais = f.getParents();
+  if (!pais.hasNext() || pais.next().getId() !== pastaFotos().getId()) return { ok: false, erro: 'não é foto do app' };
+  return { ok: true, base64: Utilities.base64Encode(f.getBlob().getBytes()) };
+}
