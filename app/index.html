@@ -93,7 +93,7 @@ table.romp input{width:100%;text-align:center;font-size:18px}
 .rf-h{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .rf-v{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--muted)}.rf-v b{color:var(--fg)}.rf-v b.tbad{color:var(--bad)}
 .rf-m{font-size:14px;color:var(--bad);font-weight:600}
-.chk .u{color:var(--muted);font-size:13px}
+.chk .u{color:var(--muted);font-size:13px;white-space:nowrap}
 .chk{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--fg);min-height:44px}.chk input{width:22px;height:22px;flex:none}
 .fotos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.fotos figure{margin:0;display:flex;flex-direction:column;gap:4px}.fotos img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:var(--sunk)}.fotos figcaption{font-size:12px;color:var(--muted)}
 .inu{position:relative;display:block}.inu .sfx{position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none;font-size:15px}
@@ -219,7 +219,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "65 (30/12)";
+const VERSAO_APP = "66 (30/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -864,13 +864,13 @@ function anotacao(id,txt){
 }
 function rodapeEnsaio(e){
   return `<section class="card">
-      <div class="f"><label class="chk"><input type="checkbox" id="k_obs"${e.obs?" checked":""}> Tem observação <span class="u">(vai para a ficha no PC)</span></label>
+      <div class="f"><label class="chk"><input type="checkbox" id="k_obs"${e.obs?" checked":""}><span>Tem observação <span class="u">(vai p/ ficha)</span></span></label>
         <label class="f" id="b_obs"${e.obs?"":" hidden"}>Observação<textarea id="c_obs" rows="2">${esc(e.obs)}</textarea></label></div>
-      <div class="f"><label class="chk"><input type="checkbox" id="k_nota"${anotacao(e.id)?" checked":""}> Anotação pessoal <span class="u">(fica só neste celular)</span></label>
-        <label class="f" id="b_nota"${anotacao(e.id)?"":" hidden"}>Anotação pessoal<textarea id="c_nota" rows="2" placeholder="Lembretes seus. Não vai para a planilha nem para os outros celulares.">${esc(anotacao(e.id))}</textarea></label></div>
-      <div class="f"><label class="chk"><input type="checkbox" id="k_foto"${temFotos(e)?" checked":""}> Anexar foto <span class="u">(vai para a pasta FOTOS no Drive)</span></label>
+      <div class="f"><label class="chk"><input type="checkbox" id="k_nota"${anotacao(e.id)?" checked":""}><span>Anotação pessoal <span class="u">(só no celular)</span></span></label>
+        <label class="f" id="b_nota"${anotacao(e.id)?"":" hidden"}>Anotação pessoal<textarea id="c_nota" rows="2" placeholder="Lembretes seus (não vai p/ planilha)">${esc(anotacao(e.id))}</textarea></label></div>
+      <div class="f"><label class="chk"><input type="checkbox" id="k_foto"${temFotos(e)?" checked":""}><span>Anexar foto <span class="u">(vai p/ Drive)</span></span></label>
         <div id="b_foto" class="f"${temFotos(e)?"":" hidden"}><div class="fotos" id="fotos"></div>
-          <label class="btn small" style="align-self:flex-start">+ Foto<input type="file" accept="image/*" id="c_foto" hidden></label></div></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><label class="btn small">📷 Tirar foto<input type="file" accept="image/*" capture="environment" id="c_foto" hidden></label><label class="btn small">🖼️ Da galeria<input type="file" accept="image/*" id="c_foto2" hidden></label></div></div></div>
       <label class="f">Laboratorista<input id="c_lab" value="${esc(e.laboratorista||"")}"></label>
       ${confirmando===e.id?`<div class="confirm"><b>Apagar este ensaio?</b><span class="note">${compartilhavel(e)?"Ele sai de todos os celulares e vai para a Lixeira (dá para restaurar).":"Se ainda não foi exportado, os dados se perdem."}</span>
         <div class="row"><button class="btn danger" type="button" id="apSim">Apagar</button><button class="btn" type="button" id="apNao">Cancelar</button></div></div>`
@@ -886,6 +886,7 @@ function ligarRodape(e){
   $("#k_obs").onchange=ev=>{$("#b_obs").hidden=!ev.target.checked;
     if(ev.target.checked)$("#c_obs").focus();else if(e.obs){e.obs="";$("#c_obs").value="";tocou(e);salvar();}};
   $("#k_foto").onchange=ev=>{$("#b_foto").hidden=!ev.target.checked;};
+  $("#c_foto2").onchange=ev=>$("#c_foto").onchange(ev);
   $("#c_foto").onchange=async ev=>{const arq=ev.target.files&&ev.target.files[0];ev.target.value="";if(!arq)return;
     toast("Preparando a foto (local, mapa e logo)...");
     try{const d=await carimbarFoto(arq,e);fotoPendente(e,d);desenharFotos(e);enviarFotosPend();}
