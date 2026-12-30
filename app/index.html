@@ -592,9 +592,11 @@ function vazio(e){
   if(e.tipo==="cimento")return !(e.bandejas||[]).some(b=>tem(b.estaca)||tem(b.total)||tem(b.tara))&&!tem(e.estacaCP)&&!tem(e.hMoldagem);
   return false;
 }
-function concluir(e,msg){
+async function concluir(e,msg){
   const f=faltando(e);
   if(f.length){toast("Falta preencher: "+f.join(", ")+". Sem isso o ensaio não vai para o PC.");return;}
+  if(fotosPend().some(p=>p.ensaio===e.id)){await enviarFotosPend();
+    if(fotosPend().some(p=>p.ensaio===e.id)){toast("A foto ainda não subiu (sem internet). Espere o sinal e toque em Concluir de novo, ou tire a foto.");return;}}
   e.concluido=true;e.concluidoEm=Date.now();salvar();
   const c=envioCfg();
   toast(c.url&&c.chave?"Concluído: vai para o PC sozinho na próxima sincronização":(msg||"Ensaio guardado no aparelho"));ir("lista");sincronizar(false);
@@ -1577,7 +1579,8 @@ function pacote(lista){
     ensaios:lista.map(e=>{
       const N=ruaN(e.rua);
       const base={id:e.id,tipo:e.tipo,registro:e.registro,data:e.data,rua:e.rua,N:ok(N)?N:null,segmento:e.segmento,camada:e.camada,material:e.material,
-        procedencia:e.procedencia,empreiteira:e.empreiteira,laboratorista:e.laboratorista||"",obs:e.obs||""};
+        procedencia:e.procedencia,empreiteira:e.empreiteira,laboratorista:e.laboratorista||"",obs:e.obs||"",
+        fotos:(e.fotos||[]).map(f=>({nome:f.nome,fotoId:f.fotoId}))};
       if(e.tipo==="densidade"){
         Object.assign(base,{otima:n2(e.otima),densLab:n2(e.densLab),densReal:n2(e.densReal),areiaCone:n2(e.areiaCone),densAreia:n2(e.densAreia),
           furos:e.furos.map(f=>{const c=calcFuro(e,f);return {estaca:f.estaca,posicao:f.posicao,altura:n2(f.altura),antes:n2(f.antes),depois:n2(f.depois),

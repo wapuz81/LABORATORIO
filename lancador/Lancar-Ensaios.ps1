@@ -466,6 +466,37 @@ function ImpressaoViga($ws) {
   for ($r = 28; $r -le 70; $r++) { if ("$($ws.Range("B$r").Text)$($ws.Range("J$r").Text)" -match 'Respons') { $fim = $r + 1; break } }
   if ($fim) { $ps = $ws.PageSetup; $ps.PrintArea = "`$A`$1:`$O`$$fim"; $ps.Orientation = 2; $ps.Zoom = $false; $ps.FitToPagesWide = 1; $ps.FitToPagesTall = 1; $ps.CenterHorizontally = $true }
 }
+# Fotos do ensaio (app 29/12): ficam em LANCADOR APP CAMPO\FOTOS (o Apps Script grava, o Drive sincroniza).
+# Coladas logo abaixo da ficha, duas por linha, numa página nova da impressão. Foto que ainda não chegou só dá aviso.
+function ColaFotos($ws, $e) {
+  $fotos = @($e.fotos | Where-Object { $_ -and "$($_.nome)" })
+  if ($fotos.Count -eq 0) { return }
+  $pasta = Join-Path $raiz "FOTOS"
+  $ps = $ws.PageSetup; $pa = "$($ps.PrintArea)"
+  $area = $(if ($pa) { $ws.Range($pa) } else { $ws.UsedRange })
+  $c1 = [int]$area.Column; $cN = $c1 + [int]$area.Columns.Count - 1; $l1 = [int]$area.Row
+  $lin = $l1 + [int]$area.Rows.Count + 1
+  $esq = [double]$ws.Cells.Item($lin, $c1).Left
+  $larg = [double]$ws.Cells.Item($lin, $cN + 1).Left - $esq
+  $topo = [double]$ws.Cells.Item($lin, $c1).Top
+  $gap = 6.0; $w = ($larg - $gap) / 2; $base = $topo; $fundo = $topo; $n = 0
+  foreach ($f in $fotos) {
+    $arq = Join-Path $pasta "$($f.nome)"
+    if (-not (Test-Path -LiteralPath $arq)) { Log "   aviso: foto '$($f.nome)' ainda não chegou na pasta FOTOS (não colada)"; continue }
+    if ($n -gt 0 -and $n % 2 -eq 0) { $base = $fundo + $gap }
+    $x = $esq + ($n % 2) * ($w + $gap)
+    $sh = $ws.Shapes.AddPicture([string]$arq, 0, -1, [double]$x, [double]$base, -1, -1)
+    $sh.LockAspectRatio = -1; $sh.Width = [double]$w
+    $fundo = [Math]::Max($fundo, [double]$sh.Top + [double]$sh.Height)
+    $n++
+  }
+  if ($n -eq 0) { return }
+  $r = $lin; while ([double]$ws.Cells.Item($r + 1, $c1).Top -lt $fundo) { $r++ }
+  $ps.PrintArea = $ws.Range($ws.Cells.Item($l1, $c1), $ws.Cells.Item($r, $cN)).Address()
+  try { $ps.Zoom = $false; $ps.FitToPagesWide = 1; $ps.FitToPagesTall = $false } catch {}
+  try { [void]$ws.HPageBreaks.Add($ws.Cells.Item($lin - 1, $c1)) } catch {}
+  Log "   $n foto(s) colada(s) abaixo da ficha"
+}
 function CopiaAba($wb, $modelo) {
   # devolve a aba nova (achada pelo nome, não pela posição) e garante que ela fica no fim
   $antes = @{}; foreach ($s in $wb.Worksheets) { $antes[$s.Name] = $true }
@@ -638,6 +669,7 @@ try {
         }
         if ($e.obs) { Escreve $ws "A18" ("OBSERVAÇÃO: " + $e.obs) }
         $ws.Calculate()
+        try { ColaFotos $ws $e } catch { Log "   aviso: não consegui colar as fotos na aba '$nome' ($($_.Exception.Message))" }
         # ===== resumo: aba Mat. Granular =====
         if (-not $wbRes) { $wbRes = Abrir (Destino $resumoOrig) }
         $wr = $wbRes.Worksheets.Item("Mat. Granular")
@@ -728,6 +760,7 @@ try {
         try { CoresDeflexao $ws } catch { Log "   aviso: não consegui ajustar as cores da deflexão na aba '$nome' ($($_.Exception.Message))" }
         try { ImpressaoViga $ws } catch { Log "   aviso: não consegui ajustar a impressão da aba '$nome' ($($_.Exception.Message))" }
         try { GraficosBenkelman $ws $qtd } catch { Log "   aviso: não consegui ajustar os gráficos da aba '$nome' ($($_.Exception.Message))" }
+        try { ColaFotos $ws $e } catch { Log "   aviso: não consegui colar as fotos na aba '$nome' ($($_.Exception.Message))" }
         # ===== resumo: aba Viga. Benk — uma linha por estaca, LE / EIXO / LD lado a lado =====
         if (-not $wbRes) { $wbRes = Abrir (Destino $resumoOrig) }
         $wr = $wbRes.Worksheets.Item("Viga. Benk")
@@ -819,6 +852,7 @@ try {
         if ($e.idades) { $ws.Range("Q12").NumberFormat = "@"; $ws.Range("Q12").Value2 = [string]$e.idades }   # texto: "7/28" não pode virar data
         Escreve $ws "N30" ("$($e.moldador)".ToUpper())
         if ($e.obs) { Escreve $ws "B29" ("OBSERVAÇÃO: " + $e.obs) }
+        try { ColaFotos $ws $e } catch { Log "   aviso: não consegui colar as fotos na aba '$nome' ($($_.Exception.Message))" }
         # ===== resumo: aba Concreto =====
         if (-not $wbRes) { $wbRes = Abrir (Destino $resumoOrig) }
         $wr = $wbRes.Worksheets.Item("Concreto")
@@ -887,6 +921,7 @@ try {
         }
         if ($e.obs) { Escreve $ws "A27" ("OBSERVAÇÃO: " + $e.obs) }
         $ws.Calculate()
+        try { ColaFotos $ws $e } catch { Log "   aviso: não consegui colar as fotos na aba '$nome' ($($_.Exception.Message))" }
         # ===== resumo: aba Imprimação ou P. Ligação =====
         if (-not $wbRes) { $wbRes = Abrir (Destino $resumoOrig) }
         $aba = if ($e.emulsao -eq "RR-1C") { "P. Ligação" } else { "Imprimação" }
@@ -983,6 +1018,7 @@ try {
           }
           $ws.Calculate()
           try { GraficoBetume $ws } catch { Log "   aviso: não consegui ajustar o gráfico da aba '$nome' ($($_.Exception.Message))" }
+          try { ColaFotos $ws $e } catch { Log "   aviso: não consegui colar as fotos na aba '$nome' ($($_.Exception.Message))" }
           }
           catch {
             # não deixa aba pela metade (senão ela vira o modelo do próximo lançamento)
