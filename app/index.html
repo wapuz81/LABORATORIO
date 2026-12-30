@@ -224,7 +224,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "72 (30/12)";
+const VERSAO_APP = "73 (30/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -1121,10 +1121,10 @@ function telaBenk(id){
     </section>
     <h2>Leituras do extensômetro</h2>
     <section class="card">
+      <div class="row" style="align-items:center"><span class="note grow" id="bordoNota"></span><button class="btn small" type="button" id="trocaBordo">Trocar lado</button></div>
       <div class="tblwrap"><table class="lt lt4"><thead>
-        <tr><th rowspan="2" style="width:24%">Estaca</th><th colspan="2" class="grp">Lado esquerdo</th><th colspan="2" class="grp">Lado direito</th><th rowspan="2" style="width:34px"></th></tr>
-        <tr><th>Externo</th><th>Interno</th><th>Interno</th><th>Externo</th></tr></thead><tbody id="leit"></tbody></table></div>
-      <div class="row"><button class="btn primary" type="button" id="addLeit">+ Próxima estaca</button><span class="note grow">Digite a leitura do extensômetro nos 4 pontos. Enter/Próximo passa para o campo seguinte e, no último, abre a próxima estaca. D = leitura × K (0,01 mm), embaixo de cada campo. Os internos vão para o Eixo na ficha.</span></div>
+        <tr><th style="width:26%">Estaca</th><th>Bordo<br>esquerdo</th><th>Eixo</th><th>Bordo<br>direito</th><th style="width:34px"></th></tr></thead><tbody id="leit"></tbody></table></div>
+      <div class="row"><button class="btn primary" type="button" id="addLeit">+ Próxima estaca</button><span class="note grow">Medição intercalada de 10 em 10 m: em cada estaca lê-se um bordo e o eixo, alternando o bordo (o outro fica cinza). Enter/Próximo vai do bordo para o eixo e do eixo para a próxima estaca. D = leitura × K (0,01 mm), embaixo de cada campo.</span></div>
     </section>
     <h2>Resultado</h2>
     <section class="card" id="resBenk"></section>
@@ -1133,44 +1133,56 @@ function telaBenk(id){
   $("#c_k").oninput=ev=>{e.k=ev.target.value;DB.cad.cfg.kViga=ev.target.value;tocou(e);salvar();desenharLeit(e);};
   $("#c_adm").oninput=ev=>{e.admManual=ev.target.value;tocou(e);salvar();atualizarBenk(e);};
   $("#addLeit").onclick=()=>addLeit(e);
+  $("#trocaBordo").onclick=()=>{e.bordo1=bordoDe(e,0)==="LD"?"LE":"LD";trocarBordos(e);tocou(e,false);salvar();desenharLeit(e);};
   ligarRodape(e);
   desenharLeit(e);
   setBar([{t:"Concluir",cls:"primary",f:()=>concluir(e)}]);
 }
-// Viga: cada estaca tem 4 leituras (LE externo, LE interno, LD interno, LD externo); L f = 0, D = leitura × K.
-// e.leituras (LE / EIXO / LD) é refeito a partir de e.pontos: internos vão para o Eixo (LE interno, depois LD interno).
-const PONTOS=[["leExt","LE"],["leInt","EIXO"],["ldInt","EIXO"],["ldExt","LD"]];
+// Viga intercalada (Takashi 30/12): de 10 em 10 m lê-se o eixo e UM bordo, alternando LD / LE; L f = 0, D = leitura × K.
+// e.pontos = [{estaca, le, eixo, ld}]; e.leituras (LE / EIXO / LD, usado no resumo e no envio) é refeito a partir dele.
+const PONTOS=[["le","LE"],["eixo","EIXO"],["ld","LD"]];
 const tem_=v=>String(v??"").trim()!=="";
 function pontosDe(e){
-  if(Array.isArray(e.pontos))return e.pontos;
-  const P=[],ach=est=>{let p=P.find(x=>x.estaca===est);if(!p){p={estaca:est,leExt:"",leInt:"",ldInt:"",ldExt:""};P.push(p);}return p;};
+  if(Array.isArray(e.pontos)&&(!e.pontos.length||"eixo" in e.pontos[0]))return e.pontos;
+  const P=[],ach=est=>{let p=P.find(x=>x.estaca===est);if(!p){p={estaca:est,le:"",eixo:"",ld:""};P.push(p);}return p;};
   const val=l=>{const a=num(l.li),b=num(l.lf);return ok(a)?fmtIn(ok(b)?Math.round((a-b)*100)/100:a):"";};
   const L=e.leituras||{};
-  (L.LE||[]).forEach(l=>{if(tem_(l.estaca)||tem_(l.li))ach(l.estaca).leExt=val(l);});
-  (L.LD||[]).forEach(l=>{if(tem_(l.estaca)||tem_(l.li))ach(l.estaca).ldExt=val(l);});
-  (L.EIXO||[]).forEach(l=>{if(!(tem_(l.estaca)||tem_(l.li)))return;const p=ach(l.estaca);if(!tem_(p.leInt))p.leInt=val(l);else p.ldInt=val(l);});
+  [["LE","le"],["EIXO","eixo"],["LD","ld"]].forEach(([s,k])=>(L[s]||[]).forEach(l=>{if(tem_(l.estaca)||tem_(l.li))ach(l.estaca)[k]=val(l);}));
   P.sort((a,b)=>(estM(a.estaca)||0)-(estM(b.estaca)||0));
+  if(P.length&&!e.bordo1)e.bordo1=tem_(P[0].le)&&!tem_(P[0].ld)?"LE":"LD";
   e.pontos=P;return P;}
+// bordo lido na linha i: alterna a cada 10 m a partir da 1ª estaca (que começa por e.bordo1, padrão LD)
+function bordoDe(e,i){const P=pontosDe(e),b1=e.bordo1||"LD",m0=estM(P[0]&&P[0].estaca),mi=estM(P[i]&&P[i].estaca);
+  const passo=ok(m0)&&ok(mi)?Math.round((mi-m0)/10):i;return passo%2===0?b1:(b1==="LD"?"LE":"LD");}
+function trocarBordos(e){pontosDe(e).forEach((p,i)=>{const b=bordoDe(e,i),o=b==="LD"?"le":"ld",d=b==="LD"?"ld":"le";if(tem_(p[o])&&!tem_(p[d])){p[d]=p[o];p[o]="";}});pontosParaLeituras(e);}
 function pontosParaLeituras(e){
   const L={LE:[],EIXO:[],LD:[]};
   pontosDe(e).forEach(p=>PONTOS.forEach(([k,s])=>{if(tem_(p[k]))L[s].push({estaca:p.estaca,li:p[k],l25:"",lf:"0"});}));
   e.leituras=L;}
-function novaLeit(e,P){return {estaca:proxEstaca(P)||(e.segmento||"").split(/\s*(?:a|á|à|-)\s*/i)[0]||"",leExt:"",leInt:"",ldInt:"",ldExt:""};}
+function novaLeit(e,P){const u=P[P.length-1],m=u?estM(u.estaca):NaN;
+  return {estaca:ok(m)?mEst(m+10):(u?"":(e.segmento||"").split(/\s*(?:a|á|à|-)\s*/i)[0]||""),le:"",eixo:"",ld:""};}
 function addLeit(e){const P=pontosDe(e);P.push(novaLeit(e,P));
-  tocou(e,false);salvar();desenharLeit(e);const ins=document.querySelectorAll('#leit input[data-k="leExt"]');ins[ins.length-1].focus();}
+  tocou(e,false);salvar();desenharLeit(e);focoLinha(P.length-1);}
+// 1º campo da estaca = o bordo dela (depois vem o eixo)
+function focoLinha(i){const tr=document.querySelector(`#leit tr[data-i="${i}"]`);if(!tr)return;
+  const f=tr.querySelector('input.num:not([disabled]):not([data-k="eixo"])')||tr.querySelector('input[data-k="eixo"]');f&&f.focus();}
 function desenharLeit(e){
   const P=pontosDe(e);
   if(!P.length) P.push(novaLeit(e,P));   // já abre com uma estaca pronta para digitar
-  $("#leit").innerHTML=P.map((p,i)=>`<tr data-i="${i}">
+  const nome={LE:"esquerdo",LD:"direito"};
+  $("#bordoNota").textContent=`1ª estaca começa pelo bordo ${nome[bordoDe(e,0)]}.`;
+  $("#leit").innerHTML=P.map((p,i)=>{const b=bordoDe(e,i);return `<tr data-i="${i}">
       <td><input data-k="estaca" value="${esc(p.estaca)}" aria-label="Estaca"></td>
-      ${PONTOS.map(([k])=>`<td><input data-k="${k}" class="num" inputmode="decimal" value="${esc(p[k])}" aria-label="${{leExt:"Lado esquerdo externo",leInt:"Lado esquerdo interno",ldInt:"Lado direito interno",ldExt:"Lado direito externo"}[k]}"><span class="dd" data-dd="${i}-${k}"></span></td>`).join("")}
-      <td><button class="btn small" type="button" data-rm="${i}" aria-label="Remover estaca">×</button></td></tr>`).join("");
+      ${PONTOS.map(([k,s])=>{const off=(s==="LE"||s==="LD")&&s!==b&&!tem_(p[k]);
+        return `<td><input data-k="${k}" class="num" inputmode="decimal" value="${esc(p[k])}"${off?' disabled placeholder="—" style="background:#eef1f5"':""} aria-label="${{le:"Bordo esquerdo",eixo:"Eixo",ld:"Bordo direito"}[k]}"><span class="dd" data-dd="${i}-${k}"></span></td>`;}).join("")}
+      <td><button class="btn small" type="button" data-rm="${i}" aria-label="Remover estaca">×</button></td></tr>`;}).join("");
   $("#leit").querySelectorAll("tr[data-i]").forEach(tr=>{const i=+tr.dataset.i,p=P[i];
-    const ins=[...tr.querySelectorAll("input")];
-    ins.forEach((inp,j)=>{inp.oninput=()=>{p[inp.dataset.k]=inp.value;pontosParaLeituras(e);tocou(e);salvar();atualizarBenk(e);};
-      if(j===0)return;inp.enterKeyHint="next";
-      inp.onkeydown=ev=>{if(ev.key==="Enter"||ev.keyCode===13){ev.preventDefault();
-        if(j<ins.length-1)ins[j+1].focus();else if(i===P.length-1)addLeit(e);else{const nx=document.querySelector(`#leit tr[data-i="${i+1}"] input[data-k="leExt"]`);nx&&nx.focus();}}};});
+    tr.querySelectorAll("input").forEach(inp=>inp.oninput=()=>{p[inp.dataset.k]=inp.value;pontosParaLeituras(e);tocou(e);salvar();atualizarBenk(e);
+      if(inp.dataset.k==="estaca")clearTimeout(desenharLeit.t),desenharLeit.t=setTimeout(()=>desenharLeit(e),900);});
+    const vals=[...tr.querySelectorAll("input.num:not([disabled])")];
+    const ordem=[...vals.filter(x=>x.dataset.k!=="eixo"),...vals.filter(x=>x.dataset.k==="eixo")];   // bordo, depois eixo
+    ordem.forEach((inp,j)=>{inp.enterKeyHint="next";inp.onkeydown=ev=>{if(ev.key==="Enter"||ev.keyCode===13){ev.preventDefault();
+      if(j<ordem.length-1)ordem[j+1].focus();else if(i===P.length-1)addLeit(e);else focoLinha(i+1);}};});
     tr.querySelector("[data-rm]").onclick=()=>{P.splice(i,1);pontosParaLeituras(e);tocou(e,false);salvar();desenharLeit(e);};});
   atualizarBenk(e);travarTela();
 }
