@@ -1122,7 +1122,7 @@ function telaBenk(id){
     <section class="card">
       <div class="seg" role="group" aria-label="Lado">${[["LE","Lado esquerdo"],["EIXO","Eixo"],["LD","Lado direito"]].map(([k,t])=>`<button type="button" data-lado="${k}" aria-pressed="${ladoAtual===k}">${t} <span id="n_${k}"></span></button>`).join("")}</div>
       <div class="tblwrap"><table class="lt"><thead><tr><th style="width:32%">Estaca</th><th>L i</th><th class="l25">L 25</th><th>L f</th><th style="text-align:right">D</th><th style="width:40px"></th></tr></thead><tbody id="leit"></tbody></table></div>
-      <div class="row"><button class="btn primary" type="button" id="addLeit">+ Próxima estaca</button><span class="note grow">Digite a leitura inicial (L i; a final já vem 0) e toque em Enter/Próximo para ir à estaca seguinte. D = (L i − L f) × K, em 0,01 mm. A coluna L 25 aparece com o celular deitado.</span></div>
+      <div class="row"><button class="btn primary" type="button" id="addLeit">+ Próxima estaca</button><span class="note grow">Digite a leitura inicial (L i; a final já vem 0) e toque em Enter/Próximo: a próxima estaca abre sozinha, sem tocar no botão. D = (L i − L f) × K, em 0,01 mm. A coluna L 25 aparece com o celular deitado.</span></div>
     </section>
     <h2>Resultado</h2>
     <section class="card" id="resBenk"></section>
@@ -1154,7 +1154,7 @@ function desenharLeit(e){
   $("#leit").querySelectorAll("tr[data-i]").forEach(tr=>{const i=+tr.dataset.i,l=L[i];
     tr.querySelectorAll("input").forEach(inp=>inp.oninput=()=>{l[inp.dataset.k]=inp.value;tocou(e);salvar();atualizarBenk(e);});
     const li=tr.querySelector('input[data-k="li"]');li.enterKeyHint="next";
-    li.onkeydown=ev=>{if(ev.key==="Enter"){ev.preventDefault();if(i===L.length-1)addLeit(e);else{const nx=document.querySelector(`#leit tr[data-i="${i+1}"] input[data-k="li"]`);nx&&nx.focus();}}};
+    li.onkeydown=ev=>{if(ev.key==="Enter"||ev.keyCode===13){ev.preventDefault();if(i===L.length-1)addLeit(e);else{const nx=document.querySelector(`#leit tr[data-i="${i+1}"] input[data-k="li"]`);nx&&nx.focus();}}};
     tr.querySelector("[data-rm]").onclick=()=>{L.splice(i,1);tocou(e,false);salvar();desenharLeit(e);};});
   atualizarBenk(e);travarTela();
 }
