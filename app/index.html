@@ -93,6 +93,7 @@ table.romp input{width:100%;text-align:center;font-size:18px}
 .rf-h{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .rf-v{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--muted)}.rf-v b{color:var(--fg)}.rf-v b.tbad{color:var(--bad)}
 .rf-m{font-size:14px;color:var(--bad);font-weight:600}
+.trava input.num[readonly]{background:rgba(128,128,128,.16);color:var(--muted);border-style:dashed}.trava.aberta input.num{background:rgba(255,193,7,.16)}
 .chk .u{color:var(--muted);font-size:13px;white-space:nowrap}
 .chk{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--fg);min-height:44px}.chk input{width:22px;height:22px;flex:none}
 .fotos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.fotos figure{margin:0;display:flex;flex-direction:column;gap:4px}.fotos img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:var(--sunk)}.fotos figcaption{font-size:12px;color:var(--muted)}
@@ -219,7 +220,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "66 (30/12)";
+const VERSAO_APP = "67 (30/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -909,7 +910,8 @@ function telaDens(id){
     <h2>Identificação</h2>
     <section class="card">${cabecalhoComum(e)}</section>
     <h2>Constantes do ensaio</h2>
-    <section class="card">
+    <section class="card trava" id="constSec">
+      <label class="chk"><input type="checkbox" id="k_const"><span>Alterar constantes <span class="u">(travadas)</span></span></label>
       <div class="grid g3">
         ${campoNum("c_otima","Umidade ótima",e.otima,"%")}
         ${campoNum("c_densLab","Densidade máx. lab.",e.densLab,"kg/m³")}
@@ -927,7 +929,11 @@ function telaDens(id){
     ${rodapeEnsaio(e)}
     <button class="btn primary" type="button" id="btnConcluir">Concluir ensaio</button>`;
   ligarComuns(e,()=>{$("#titulo").textContent=`Densidade in situ · R${e.registro||"?"}`;desenharFuros(e);});
-  ["otima","densLab","densReal","areiaCone","densAreia"].forEach(k=>{$("#c_"+k).oninput=ev=>{e[k]=ev.target.value;tocou(e);
+  const KCONST=["otima","densLab","densReal","areiaCone","densAreia"];
+  const travar=t=>{KCONST.forEach(k=>{$("#c_"+k).readOnly=t;});$("#constSec").classList.toggle("aberta",!t);$("#k_const").checked=!t;};
+  travar(KCONST.every(k=>String(e[k]??"").trim()!==""));
+  $("#k_const").onchange=ev=>{travar(!ev.target.checked);if(ev.target.checked)$("#c_otima").focus();};
+  KCONST.forEach(k=>{$("#c_"+k).oninput=ev=>{e[k]=ev.target.value;tocou(e);
     if(k==="densLab"||k==="densReal"||k==="otima"){const m=material(e.material,e.procedencia);if(m){m[k]=ev.target.value;}}
     if(k==="areiaCone"||k==="densAreia")DB.cad.cfg[k]=ev.target.value;
     salvar();atualizarCalcs(e);};});
