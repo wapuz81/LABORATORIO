@@ -218,7 +218,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "62 (29/12)";
+const VERSAO_APP = "63 (30/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -938,6 +938,12 @@ function desenharFuros(e){
         <div class="full"><div class="seg" role="group" aria-label="Posição do furo">${["LE","Eixo","LD"].map(p=>`<button type="button" data-pos="${p}" aria-pressed="${f.posicao===p}">${p}</button>`).join("")}</div></div>
       </div>
       <div class="res">
+        <h3>Frasco de areia</h3>
+        <div class="grid">
+          <label class="f">Peso frasco antes <span class="u">(g)</span><input data-k="antes" class="num" inputmode="decimal" value="${esc(f.antes)}"></label>
+          <label class="f">Peso frasco depois <span class="u">(g)</span><input data-k="depois" class="num" inputmode="decimal" value="${esc(f.depois)}"></label>
+        </div>
+        <div class="rg" data-r="areia"></div>
         <h3>Umidade (frigideira)</h3>
         <div class="grid">
           <label class="f">Solo úmido + frigideira <span class="u">(g)</span><input data-k="p1" class="num" inputmode="decimal" value="${esc(f.p1)}"></label>
@@ -946,12 +952,6 @@ function desenharFuros(e){
           <label class="f">Umidade de campo <span class="u">(%)</span><input data-k="umidade" class="num" inputmode="decimal" value="${esc(f.umidade)}"></label>
         </div>
         <div class="rg" data-r="umid"></div>
-        <h3>Frasco de areia</h3>
-        <div class="grid">
-          <label class="f">Peso frasco antes <span class="u">(g)</span><input data-k="antes" class="num" inputmode="decimal" value="${esc(f.antes)}"></label>
-          <label class="f">Peso frasco depois <span class="u">(g)</span><input data-k="depois" class="num" inputmode="decimal" value="${esc(f.depois)}"></label>
-        </div>
-        <div class="rg" data-r="areia"></div>
         <h3>Densidades</h3>
         <div class="grid">
           <label class="f">Solo úmido retirado <span class="u">(g)</span><input data-k="material" class="num" inputmode="decimal" value="${esc(f.material)}"></label>
