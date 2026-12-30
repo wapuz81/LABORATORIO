@@ -121,6 +121,8 @@ table.lt td{padding:3px 3px;vertical-align:middle}
 table.lt td.d{text-align:right;font-weight:700;white-space:nowrap;background:var(--calc);border-radius:6px;padding:6px 8px}
 table.lt input{padding:8px 5px;font-size:16px}
 @media (max-width:479px){table.lt .l25{display:none}}
+table.lt4 th{text-align:center}table.lt4 th.grp{border-bottom:2px solid var(--line,#d0d7e2)}table.lt4 td{vertical-align:top}table.lt4 input{padding:8px 4px}
+table.lt4 .dd{display:block;text-align:center;font-size:12px;font-weight:700;min-height:15px;margin-top:2px}
 .tblwrap{overflow-x:auto}
 .bar{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--surface);border-top:1px solid var(--line);
   padding-top:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
@@ -222,7 +224,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "71 (30/12)";
+const VERSAO_APP = "72 (30/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -585,7 +587,7 @@ function novo(tipo){
     e=Object.assign(base,{faixa:fx,camada:CAMADAS_CBUQ.includes(ult.camada)?ult.camada:(fx==="B"?"Binder":"Rolamento"),lado:ult.lado||"Eixo",
       procedencia:ult.procedencia||c.usinaCBUQ||"",proj:fmtIn(fx==="B"?c.projB:c.projC),mistura:"",papel:"",papelAgreg:"",agregado:"",pesoGran:"",retidos:{}});
   } else {
-    e=Object.assign(base,{k:fmtIn(c.kViga),admManual:"",leituras:{LE:[],EIXO:[],LD:[]}});
+    e=Object.assign(base,{k:fmtIn(c.kViga),admManual:"",leituras:{LE:[],EIXO:[],LD:[]},pontos:[]});
   }
   DB.ensaios.push(e);ir(TELA[tipo],e.id);
 }
@@ -1102,7 +1104,6 @@ function atualizarCalcs(e){
 }
 
 /* ================= Tela: Viga Benkelman ================= */
-let ladoAtual="LE";
 function telaBenk(id){
   const e=DB.ensaios.find(x=>x.id===id);if(!e)return ir("lista");
   $("#titulo").textContent=`Viga Benkelman · R${e.registro||"?"}`;
@@ -1120,9 +1121,10 @@ function telaBenk(id){
     </section>
     <h2>Leituras do extensômetro</h2>
     <section class="card">
-      <div class="seg" role="group" aria-label="Lado">${[["LE","Lado esquerdo"],["EIXO","Eixo"],["LD","Lado direito"]].map(([k,t])=>`<button type="button" data-lado="${k}" aria-pressed="${ladoAtual===k}">${t} <span id="n_${k}"></span></button>`).join("")}</div>
-      <div class="tblwrap"><table class="lt"><thead><tr id="leitHead"></tr></thead><tbody id="leit"></tbody></table></div>
-      <div class="row"><button class="btn primary" type="button" id="addLeit">+ Próxima estaca</button><span class="note grow">Digite a leitura inicial (L i; a final já vem 0) e toque em Enter/Próximo: a próxima estaca abre sozinha, sem tocar no botão. D = (L i − L f) × K, em 0,01 mm. A coluna L 25 aparece com o celular deitado.</span></div>
+      <div class="tblwrap"><table class="lt lt4"><thead>
+        <tr><th rowspan="2" style="width:24%">Estaca</th><th colspan="2" class="grp">Lado esquerdo</th><th colspan="2" class="grp">Lado direito</th><th rowspan="2" style="width:34px"></th></tr>
+        <tr><th>Externo</th><th>Interno</th><th>Interno</th><th>Externo</th></tr></thead><tbody id="leit"></tbody></table></div>
+      <div class="row"><button class="btn primary" type="button" id="addLeit">+ Próxima estaca</button><span class="note grow">Digite a leitura do extensômetro nos 4 pontos. Enter/Próximo passa para o campo seguinte e, no último, abre a próxima estaca. D = leitura × K (0,01 mm), embaixo de cada campo. Os internos vão para o Eixo na ficha.</span></div>
     </section>
     <h2>Resultado</h2>
     <section class="card" id="resBenk"></section>
@@ -1130,61 +1132,46 @@ function telaBenk(id){
   ligarComuns(e,k=>{$("#titulo").textContent=`Viga Benkelman · R${e.registro||"?"}`;atualizarBenk(e);});
   $("#c_k").oninput=ev=>{e.k=ev.target.value;DB.cad.cfg.kViga=ev.target.value;tocou(e);salvar();desenharLeit(e);};
   $("#c_adm").oninput=ev=>{e.admManual=ev.target.value;tocou(e);salvar();atualizarBenk(e);};
-  document.querySelectorAll("[data-lado]").forEach(b=>b.onclick=()=>{ladoAtual=b.dataset.lado;document.querySelectorAll("[data-lado]").forEach(x=>x.setAttribute("aria-pressed",x===b));desenharLeit(e);});
   $("#addLeit").onclick=()=>addLeit(e);
   ligarRodape(e);
   desenharLeit(e);
   setBar([{t:"Concluir",cls:"primary",f:()=>concluir(e)}]);
 }
-function novaLeit(e,L){const u=L[L.length-1];
-  return {estaca:proxEstaca(L)||(e.segmento||"").split(/\s*(?:a|á|à|-)\s*/i)[0]||"",li:"",l25:"",lf:u?u.lf:fmtIn(DB.cad.cfg.lf??"0")};}
-function addLeit(e){const L=e.leituras[ladoAtual];L.push(novaLeit(e,L));
-  tocou(e,false);salvar();desenharLeit(e);const ins=document.querySelectorAll('#leit input[data-k="li"]');ins[ins.length-1].focus();}
-// Lado ainda sem leituras abre com as mesmas estacas do lado já preenchido (LE → Eixo → LD), só falta digitar o L i
-function copiarEstacas(e,L){
-  const tem=v=>String(v??"").trim()!=="";
-  if(L.some(l=>tem(l.li)||tem(l.l25)))return;
-  const fonte=["LE","EIXO","LD"].filter(s=>s!==ladoAtual).map(s=>e.leituras[s]||[]).map(x=>x.filter(l=>tem(l.estaca))).sort((a,b)=>b.length-a.length)[0]||[];
-  if(fonte.length<=L.filter(l=>tem(l.estaca)).length)return;
-  const lf=fmtIn(DB.cad.cfg.lf??"0");
-  L.splice(0,L.length,...fonte.map(l=>({estaca:l.estaca,li:"",l25:"",lf:L[0]&&tem(L[0].lf)?L[0].lf:lf})));
-  tocou(e,false);salvar();
-}
-// Lado direito: o pessoal lê o externo (vai p/ LD) e o interno (vai p/ o Eixo) na mesma estaca
+// Viga: cada estaca tem 4 leituras (LE externo, LE interno, LD interno, LD externo); L f = 0, D = leitura × K.
+// e.leituras (LE / EIXO / LD) é refeito a partir de e.pontos: internos vão para o Eixo (LE interno, depois LD interno).
+const PONTOS=[["leExt","LE"],["leInt","EIXO"],["ldInt","EIXO"],["ldExt","LD"]];
 const tem_=v=>String(v??"").trim()!=="";
-function parEixo(e,l,criar){const E=e.leituras.EIXO;if(!tem_(l.estaca))return null;
-  let x=E.find(z=>z.estaca===l.estaca);
-  if(!x&&criar){x={estaca:l.estaca,li:"",l25:"",lf:l.lf};E.push(x);E.sort((a,b)=>(estM(a.estaca)||0)-(estM(b.estaca)||0));}
-  return x||null;}
+function pontosDe(e){
+  if(Array.isArray(e.pontos))return e.pontos;
+  const P=[],ach=est=>{let p=P.find(x=>x.estaca===est);if(!p){p={estaca:est,leExt:"",leInt:"",ldInt:"",ldExt:""};P.push(p);}return p;};
+  const val=l=>{const a=num(l.li),b=num(l.lf);return ok(a)?fmtIn(ok(b)?Math.round((a-b)*100)/100:a):"";};
+  const L=e.leituras||{};
+  (L.LE||[]).forEach(l=>{if(tem_(l.estaca)||tem_(l.li))ach(l.estaca).leExt=val(l);});
+  (L.LD||[]).forEach(l=>{if(tem_(l.estaca)||tem_(l.li))ach(l.estaca).ldExt=val(l);});
+  (L.EIXO||[]).forEach(l=>{if(!(tem_(l.estaca)||tem_(l.li)))return;const p=ach(l.estaca);if(!tem_(p.leInt))p.leInt=val(l);else p.ldInt=val(l);});
+  P.sort((a,b)=>(estM(a.estaca)||0)-(estM(b.estaca)||0));
+  e.pontos=P;return P;}
+function pontosParaLeituras(e){
+  const L={LE:[],EIXO:[],LD:[]};
+  pontosDe(e).forEach(p=>PONTOS.forEach(([k,s])=>{if(tem_(p[k]))L[s].push({estaca:p.estaca,li:p[k],l25:"",lf:"0"});}));
+  e.leituras=L;}
+function novaLeit(e,P){return {estaca:proxEstaca(P)||(e.segmento||"").split(/\s*(?:a|á|à|-)\s*/i)[0]||"",leExt:"",leInt:"",ldInt:"",ldExt:""};}
+function addLeit(e){const P=pontosDe(e);P.push(novaLeit(e,P));
+  tocou(e,false);salvar();desenharLeit(e);const ins=document.querySelectorAll('#leit input[data-k="leExt"]');ins[ins.length-1].focus();}
 function desenharLeit(e){
-  const L=e.leituras[ladoAtual],LD=ladoAtual==="LD";
-  copiarEstacas(e,L);
-  if(!L.length) L.push(novaLeit(e,L));   // cada lado já abre com uma linha pronta para digitar
-  $("#leitHead").innerHTML=LD
-    ?`<th style="width:25%">Estaca</th><th>Externo<br><small>L i · LD</small></th><th>Interno<br><small>L i · Eixo</small></th><th style="width:46px">L f</th><th style="text-align:right;width:68px">D<br><small>ext/int</small></th><th style="width:36px"></th>`
-    :`<th style="width:32%">Estaca</th><th>L i</th><th class="l25">L 25</th><th>L f</th><th style="text-align:right">D</th><th style="width:40px"></th>`;
-  $("#leit").innerHTML=L.map((l,i)=>{const x=LD?parEixo(e,l,false):null;return `<tr data-i="${i}">
-      <td><input data-k="estaca" value="${esc(l.estaca)}" aria-label="Estaca"></td>
-      <td><input data-k="li" class="num" inputmode="decimal" value="${esc(l.li)}" aria-label="${LD?"Leitura inicial externo":"Leitura inicial"}"></td>
-      ${LD?`<td><input data-k="liInt" class="num" inputmode="decimal" value="${esc(x?x.li:"")}" aria-label="Leitura inicial interno (eixo)"></td>`
-          :`<td class="l25"><input data-k="l25" class="num" inputmode="decimal" value="${esc(l.l25)}" aria-label="Leitura a 25 cm"></td>`}
-      <td><input data-k="lf" class="num" inputmode="decimal" value="${esc(l.lf)}" aria-label="Leitura final"></td>
-      <td class="d" data-d="${i}"></td>
-      <td><button class="btn small" type="button" data-rm="${i}" aria-label="Remover linha">×</button></td></tr>`;}).join("");
-  $("#leit").querySelectorAll("tr[data-i]").forEach(tr=>{const i=+tr.dataset.i,l=L[i];
-    tr.querySelectorAll("input").forEach(inp=>inp.oninput=()=>{const k=inp.dataset.k;
-      if(k==="liInt"){const x=parEixo(e,l,true);if(x)x.li=inp.value;}
-      else{const antes=l[k];l[k]=inp.value;
-        if(LD){const x=e.leituras.EIXO.find(z=>z.estaca===(k==="estaca"?antes:l.estaca));
-          if(x&&k==="estaca")x.estaca=inp.value;if(x&&k==="lf")x.lf=inp.value;}}
-      tocou(e);salvar();atualizarBenk(e);});
-    const ent=(inp,prox)=>{inp.enterKeyHint="next";inp.onkeydown=ev=>{if(ev.key==="Enter"||ev.keyCode===13){ev.preventDefault();prox();}};};
-    const irProx=()=>{if(i===L.length-1)addLeit(e);else{const nx=document.querySelector(`#leit tr[data-i="${i+1}"] input[data-k="li"]`);nx&&nx.focus();}};
-    const li=tr.querySelector('input[data-k="li"]'),lint=tr.querySelector('input[data-k="liInt"]');
-    if(lint){ent(li,()=>lint.focus());ent(lint,irProx);}else ent(li,irProx);
-    tr.querySelector("[data-rm]").onclick=()=>{
-      if(LD){const x=parEixo(e,l,false);if(x&&!tem_(x.li)){const E=e.leituras.EIXO;E.splice(E.indexOf(x),1);}}
-      L.splice(i,1);tocou(e,false);salvar();desenharLeit(e);};});
+  const P=pontosDe(e);
+  if(!P.length) P.push(novaLeit(e,P));   // já abre com uma estaca pronta para digitar
+  $("#leit").innerHTML=P.map((p,i)=>`<tr data-i="${i}">
+      <td><input data-k="estaca" value="${esc(p.estaca)}" aria-label="Estaca"></td>
+      ${PONTOS.map(([k])=>`<td><input data-k="${k}" class="num" inputmode="decimal" value="${esc(p[k])}" aria-label="${{leExt:"Lado esquerdo externo",leInt:"Lado esquerdo interno",ldInt:"Lado direito interno",ldExt:"Lado direito externo"}[k]}"><span class="dd" data-dd="${i}-${k}"></span></td>`).join("")}
+      <td><button class="btn small" type="button" data-rm="${i}" aria-label="Remover estaca">×</button></td></tr>`).join("");
+  $("#leit").querySelectorAll("tr[data-i]").forEach(tr=>{const i=+tr.dataset.i,p=P[i];
+    const ins=[...tr.querySelectorAll("input")];
+    ins.forEach((inp,j)=>{inp.oninput=()=>{p[inp.dataset.k]=inp.value;pontosParaLeituras(e);tocou(e);salvar();atualizarBenk(e);};
+      if(j===0)return;inp.enterKeyHint="next";
+      inp.onkeydown=ev=>{if(ev.key==="Enter"||ev.keyCode===13){ev.preventDefault();
+        if(j<ins.length-1)ins[j+1].focus();else if(i===P.length-1)addLeit(e);else{const nx=document.querySelector(`#leit tr[data-i="${i+1}"] input[data-k="leExt"]`);nx&&nx.focus();}}};});
+    tr.querySelector("[data-rm]").onclick=()=>{P.splice(i,1);pontosParaLeituras(e);tocou(e,false);salvar();desenharLeit(e);};});
   atualizarBenk(e);travarTela();
 }
 function atualizarBenk(e){
@@ -1193,13 +1180,9 @@ function atualizarBenk(e){
   $("#c_adm").placeholder=ok(auto)?String(auto):"–";
   $("#admNota").textContent=ok(num(e.admManual))?`Usando o valor digitado (${fmt(adm,0)}). A tabela do projeto daria ${ok(auto)?fmt(auto,0):"–"}. Apague o campo para voltar ao valor da tabela.`
     :ok(auto)?`Valor da tabela do projeto (Quadro 50) para ${e.camada} com N = ${nomeN(N)}.`:"Escolha a rua e a camada para buscar a deflexão admissível, ou digite o valor.";
-  const L=e.leituras[ladoAtual];
   const cor=d=>ok(d)&&ok(adm)?(d>adm?"var(--bad)":"var(--ok)"):"";
-  L.forEach((l,i)=>{const td=document.querySelector(`[data-d="${i}"]`);if(!td)return;const d=calcLeit(e,l);
-    if(ladoAtual==="LD"){const x=parEixo(e,l,false),di=x?calcLeit(e,x):NaN;
-      td.innerHTML=`<span style="color:${cor(d)}">${ok(d)?fmt(d,0):"–"}</span>/<span style="color:${cor(di)}">${ok(di)?fmt(di,0):"–"}</span>`;td.style.color="";return;}
-    td.textContent=ok(d)?fmt(d,0):"–";td.style.color=cor(d);});
-  ["LE","EIXO","LD"].forEach(s=>{const n=e.leituras[s].filter(l=>ok(num(l.li))&&ok(num(l.lf))).length;$("#n_"+s).textContent=n?`(${n})`:"";});
+  pontosDe(e).forEach((p,i)=>PONTOS.forEach(([k])=>{const sp=document.querySelector(`[data-dd="${i}-${k}"]`);if(!sp)return;
+    const d=calcLeit(e,{li:p[k],lf:"0"});sp.textContent=ok(d)?"D "+fmt(d,0):"";sp.style.color=cor(d);}));
   const r=resumoBenk(e);
   $("#resBenk").innerHTML=r.n?`
     <div class="calc">
