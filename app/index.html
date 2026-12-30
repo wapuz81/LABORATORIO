@@ -222,7 +222,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "69 (30/12)";
+const VERSAO_APP = "70 (30/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -1140,8 +1140,19 @@ function novaLeit(e,L){const u=L[L.length-1];
   return {estaca:proxEstaca(L)||(e.segmento||"").split(/\s*(?:a|á|à|-)\s*/i)[0]||"",li:"",l25:"",lf:u?u.lf:fmtIn(DB.cad.cfg.lf??"0")};}
 function addLeit(e){const L=e.leituras[ladoAtual];L.push(novaLeit(e,L));
   tocou(e,false);salvar();desenharLeit(e);const ins=document.querySelectorAll('#leit input[data-k="li"]');ins[ins.length-1].focus();}
+// Lado ainda sem leituras abre com as mesmas estacas do lado já preenchido (LE → Eixo → LD), só falta digitar o L i
+function copiarEstacas(e,L){
+  const tem=v=>String(v??"").trim()!=="";
+  if(L.some(l=>tem(l.li)||tem(l.l25)))return;
+  const fonte=["LE","EIXO","LD"].filter(s=>s!==ladoAtual).map(s=>e.leituras[s]||[]).map(x=>x.filter(l=>tem(l.estaca))).sort((a,b)=>b.length-a.length)[0]||[];
+  if(fonte.length<=L.filter(l=>tem(l.estaca)).length)return;
+  const lf=fmtIn(DB.cad.cfg.lf??"0");
+  L.splice(0,L.length,...fonte.map(l=>({estaca:l.estaca,li:"",l25:"",lf:L[0]&&tem(L[0].lf)?L[0].lf:lf})));
+  tocou(e,false);salvar();
+}
 function desenharLeit(e){
   const L=e.leituras[ladoAtual];
+  copiarEstacas(e,L);
   if(!L.length) L.push(novaLeit(e,L));   // cada lado já abre com uma linha pronta para digitar
   $("#leit").innerHTML=L.length?L.map((l,i)=>`<tr data-i="${i}">
       <td><input data-k="estaca" value="${esc(l.estaca)}" aria-label="Estaca"></td>
