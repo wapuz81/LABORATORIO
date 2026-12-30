@@ -121,6 +121,8 @@ table.lt td{padding:3px 3px;vertical-align:middle}
 table.lt td.d{text-align:right;font-weight:700;white-space:nowrap;background:var(--calc);border-radius:6px;padding:6px 8px}
 table.lt input{padding:8px 5px;font-size:16px}
 @media (max-width:479px){table.lt .l25{display:none}}
+table.lt4 th{text-align:center}table.lt4 th.grp{border-bottom:2px solid var(--line,#d0d7e2)}table.lt4 td{vertical-align:top}table.lt4 input{padding:8px 4px}
+table.lt4 .dd{display:block;text-align:center;font-size:12px;font-weight:700;min-height:15px;margin-top:2px}
 .tblwrap{overflow-x:auto}
 .bar{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--surface);border-top:1px solid var(--line);
   padding-top:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
@@ -217,12 +219,12 @@ const PADRAO = {
     {nome:"Cotragon fck 30 (vigas/lajes)",concreteira:"Cotragon",fck:30,pega:4,fimPega:8,cimento:"CPV-ARI",slump:12,tolSlump:2,dmax:"12",aditivo:"PLASTIFICANTE-RD250",dCimento:"322",dAreia:"339/509",dPedra0:"201",dPedra1:"805",dAgua:"(190L) 119,75",dAditivo:"3.220"},
     {nome:"Ricamix fck 35",concreteira:"Ricamix",fck:35,cimento:"CP II F-40",slump:12,tolSlump:2,dmax:"",aditivo:"",dCimento:"",dAreia:"",dPedra0:"",dPedra1:"",dAgua:"",dAditivo:""}
   ],
-  cfg:{areiaCone:1765, densAreia:1338, kViga:2, li:500, areaBandeja:0.085, projEAI:1.2, projRR:1.0, tolTaxa:0.2, projB:4.6, projC:5.0, tolBetume:0.3, usinaCBUQ:"USINA MORRO REDONDO", cimProj:4, cimMin:3, cimMax:4, areaCim:"", laboratorista:""}
+  cfg:{areiaCone:1765, densAreia:1338, kViga:2, li:500, lf:0, areaBandeja:0.085, projEAI:1.2, projRR:1.0, tolTaxa:0.2, projB:4.6, projC:5.0, tolBetume:0.3, usinaCBUQ:"USINA MORRO REDONDO", cimProj:4, cimMin:3, cimMax:4, areaCim:"", laboratorista:""}
 };
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "68 (30/12)";
+const VERSAO_APP = "72 (30/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -394,9 +396,9 @@ function exemplos(){
     registro:"32",data:"2026-09-29",rua:"Batista da Costa",segmento:"506+00 a 512+00",camada:"Sub-base",material:"Bica Corrida",
     procedencia:"Pedreira Costa",empreiteira:"VDL",k:"2",admManual:"",obs:"",
     leituras:{
-      LE:[["506+00",472],["507+00",449],["508+00",468],["509+00",456],["510+00",446],["511+00",453],["512+00",480]].map(([e,lf])=>({estaca:e,li:"500",l25:"",lf:String(lf)})),
-      EIXO:[["506+00",480],["506+10",449],["507+00",457],["507+10",465],["508+00",437]].map(([e,lf])=>({estaca:e,li:"500",l25:"",lf:String(lf)})),
-      LD:[["506+00",480],["507+00",457],["508+00",437],["509+00",463]].map(([e,lf])=>({estaca:e,li:"500",l25:"",lf:String(lf)}))
+      LE:[["506+00",472],["507+00",449],["508+00",468],["509+00",456],["510+00",446],["511+00",453],["512+00",480]].map(([e,lf])=>({estaca:e,li:String(500-lf),l25:"",lf:"0"})),
+      EIXO:[["506+00",480],["506+10",449],["507+00",457],["507+10",465],["508+00",437]].map(([e,lf])=>({estaca:e,li:String(500-lf),l25:"",lf:"0"})),
+      LD:[["506+00",480],["507+00",457],["508+00",437],["509+00",463]].map(([e,lf])=>({estaca:e,li:String(500-lf),l25:"",lf:"0"}))
     }
   }];
 }
@@ -585,7 +587,7 @@ function novo(tipo){
     e=Object.assign(base,{faixa:fx,camada:CAMADAS_CBUQ.includes(ult.camada)?ult.camada:(fx==="B"?"Binder":"Rolamento"),lado:ult.lado||"Eixo",
       procedencia:ult.procedencia||c.usinaCBUQ||"",proj:fmtIn(fx==="B"?c.projB:c.projC),mistura:"",papel:"",papelAgreg:"",agregado:"",pesoGran:"",retidos:{}});
   } else {
-    e=Object.assign(base,{k:fmtIn(c.kViga),admManual:"",leituras:{LE:[],EIXO:[],LD:[]}});
+    e=Object.assign(base,{k:fmtIn(c.kViga),admManual:"",leituras:{LE:[],EIXO:[],LD:[]},pontos:[]});
   }
   DB.ensaios.push(e);ir(TELA[tipo],e.id);
 }
@@ -632,7 +634,7 @@ function vazio(e){
   if(tem(e.segmento)||tem(e.obs)||tem(e.registro))return false;
   if(e.tipo==="concreto")return !tem(e.elemento)&&!tem(e.slump)&&!tem(e.nf)&&!tem(e.placa)&&!tem(e.hDosagem);
   if(e.tipo==="densidade")return !(e.furos||[]).some(x=>["estaca","antes","depois","material","umidade","p1"].some(k=>tem(x[k])));
-  if(e.tipo==="benkelman")return !["LE","EIXO","LD"].some(sd=>(e.leituras[sd]||[]).some(l=>tem(l.lf)||tem(l.estaca)));
+  if(e.tipo==="benkelman")return !["LE","EIXO","LD"].some(sd=>(e.leituras[sd]||[]).some(l=>tem(l.li)||tem(l.estaca)));
   if(e.tipo==="taxa")return !(e.bandejas||[]).some(b=>tem(b.estaca)||tem(b.total)||tem(b.bandeja));
   if(e.tipo==="betume")return !tem(e.mistura)&&!tem(e.agregado)&&!tem(e.papelAgreg);
   if(e.tipo==="cimento")return !(e.bandejas||[]).some(b=>tem(b.estaca)||tem(b.total)||tem(b.tara))&&!tem(e.estacaCP)&&!tem(e.hMoldagem);
@@ -1102,7 +1104,6 @@ function atualizarCalcs(e){
 }
 
 /* ================= Tela: Viga Benkelman ================= */
-let ladoAtual="LE";
 function telaBenk(id){
   const e=DB.ensaios.find(x=>x.id===id);if(!e)return ir("lista");
   $("#titulo").textContent=`Viga Benkelman · R${e.registro||"?"}`;
@@ -1120,9 +1121,10 @@ function telaBenk(id){
     </section>
     <h2>Leituras do extensômetro</h2>
     <section class="card">
-      <div class="seg" role="group" aria-label="Lado">${[["LE","Lado esquerdo"],["EIXO","Eixo"],["LD","Lado direito"]].map(([k,t])=>`<button type="button" data-lado="${k}" aria-pressed="${ladoAtual===k}">${t} <span id="n_${k}"></span></button>`).join("")}</div>
-      <div class="tblwrap"><table class="lt"><thead><tr><th style="width:32%">Estaca</th><th>L i</th><th class="l25">L 25</th><th>L f</th><th style="text-align:right">D</th><th style="width:40px"></th></tr></thead><tbody id="leit"></tbody></table></div>
-      <div class="row"><button class="btn primary" type="button" id="addLeit">+ Próxima estaca</button><span class="note grow">Digite a leitura final (L f) e toque em Enter/Próximo para ir à estaca seguinte. D = (L i − L f) × K, em 0,01 mm. A coluna L 25 aparece com o celular deitado.</span></div>
+      <div class="tblwrap"><table class="lt lt4"><thead>
+        <tr><th rowspan="2" style="width:24%">Estaca</th><th colspan="2" class="grp">Lado esquerdo</th><th colspan="2" class="grp">Lado direito</th><th rowspan="2" style="width:34px"></th></tr>
+        <tr><th>Externo</th><th>Interno</th><th>Interno</th><th>Externo</th></tr></thead><tbody id="leit"></tbody></table></div>
+      <div class="row"><button class="btn primary" type="button" id="addLeit">+ Próxima estaca</button><span class="note grow">Digite a leitura do extensômetro nos 4 pontos. Enter/Próximo passa para o campo seguinte e, no último, abre a próxima estaca. D = leitura × K (0,01 mm), embaixo de cada campo. Os internos vão para o Eixo na ficha.</span></div>
     </section>
     <h2>Resultado</h2>
     <section class="card" id="resBenk"></section>
@@ -1130,32 +1132,46 @@ function telaBenk(id){
   ligarComuns(e,k=>{$("#titulo").textContent=`Viga Benkelman · R${e.registro||"?"}`;atualizarBenk(e);});
   $("#c_k").oninput=ev=>{e.k=ev.target.value;DB.cad.cfg.kViga=ev.target.value;tocou(e);salvar();desenharLeit(e);};
   $("#c_adm").oninput=ev=>{e.admManual=ev.target.value;tocou(e);salvar();atualizarBenk(e);};
-  document.querySelectorAll("[data-lado]").forEach(b=>b.onclick=()=>{ladoAtual=b.dataset.lado;document.querySelectorAll("[data-lado]").forEach(x=>x.setAttribute("aria-pressed",x===b));desenharLeit(e);});
   $("#addLeit").onclick=()=>addLeit(e);
   ligarRodape(e);
   desenharLeit(e);
   setBar([{t:"Concluir",cls:"primary",f:()=>concluir(e)}]);
 }
-function novaLeit(e,L){const u=L[L.length-1];
-  return {estaca:proxEstaca(L)||(e.segmento||"").split(/\s*(?:a|á|à|-)\s*/i)[0]||"",li:u?u.li:fmtIn(DB.cad.cfg.li),l25:"",lf:""};}
-function addLeit(e){const L=e.leituras[ladoAtual];L.push(novaLeit(e,L));
-  tocou(e,false);salvar();desenharLeit(e);const ins=document.querySelectorAll('#leit input[data-k="lf"]');ins[ins.length-1].focus();}
+// Viga: cada estaca tem 4 leituras (LE externo, LE interno, LD interno, LD externo); L f = 0, D = leitura × K.
+// e.leituras (LE / EIXO / LD) é refeito a partir de e.pontos: internos vão para o Eixo (LE interno, depois LD interno).
+const PONTOS=[["leExt","LE"],["leInt","EIXO"],["ldInt","EIXO"],["ldExt","LD"]];
+const tem_=v=>String(v??"").trim()!=="";
+function pontosDe(e){
+  if(Array.isArray(e.pontos))return e.pontos;
+  const P=[],ach=est=>{let p=P.find(x=>x.estaca===est);if(!p){p={estaca:est,leExt:"",leInt:"",ldInt:"",ldExt:""};P.push(p);}return p;};
+  const val=l=>{const a=num(l.li),b=num(l.lf);return ok(a)?fmtIn(ok(b)?Math.round((a-b)*100)/100:a):"";};
+  const L=e.leituras||{};
+  (L.LE||[]).forEach(l=>{if(tem_(l.estaca)||tem_(l.li))ach(l.estaca).leExt=val(l);});
+  (L.LD||[]).forEach(l=>{if(tem_(l.estaca)||tem_(l.li))ach(l.estaca).ldExt=val(l);});
+  (L.EIXO||[]).forEach(l=>{if(!(tem_(l.estaca)||tem_(l.li)))return;const p=ach(l.estaca);if(!tem_(p.leInt))p.leInt=val(l);else p.ldInt=val(l);});
+  P.sort((a,b)=>(estM(a.estaca)||0)-(estM(b.estaca)||0));
+  e.pontos=P;return P;}
+function pontosParaLeituras(e){
+  const L={LE:[],EIXO:[],LD:[]};
+  pontosDe(e).forEach(p=>PONTOS.forEach(([k,s])=>{if(tem_(p[k]))L[s].push({estaca:p.estaca,li:p[k],l25:"",lf:"0"});}));
+  e.leituras=L;}
+function novaLeit(e,P){return {estaca:proxEstaca(P)||(e.segmento||"").split(/\s*(?:a|á|à|-)\s*/i)[0]||"",leExt:"",leInt:"",ldInt:"",ldExt:""};}
+function addLeit(e){const P=pontosDe(e);P.push(novaLeit(e,P));
+  tocou(e,false);salvar();desenharLeit(e);const ins=document.querySelectorAll('#leit input[data-k="leExt"]');ins[ins.length-1].focus();}
 function desenharLeit(e){
-  const L=e.leituras[ladoAtual];
-  if(!L.length) L.push(novaLeit(e,L));   // cada lado já abre com uma linha pronta para digitar
-  $("#leit").innerHTML=L.length?L.map((l,i)=>`<tr data-i="${i}">
-      <td><input data-k="estaca" value="${esc(l.estaca)}" aria-label="Estaca"></td>
-      <td><input data-k="li" class="num" inputmode="decimal" value="${esc(l.li)}" aria-label="Leitura inicial"></td>
-      <td class="l25"><input data-k="l25" class="num" inputmode="decimal" value="${esc(l.l25)}" aria-label="Leitura a 25 cm"></td>
-      <td><input data-k="lf" class="num" inputmode="decimal" value="${esc(l.lf)}" aria-label="Leitura final"></td>
-      <td class="d" data-d="${i}"></td>
-      <td><button class="btn small" type="button" data-rm="${i}" aria-label="Remover linha">×</button></td></tr>`).join("")
-    :`<tr><td colspan="6"><div class="empty">Sem leituras neste lado. Toque em “+ Próxima estaca”.</div></td></tr>`;
-  $("#leit").querySelectorAll("tr[data-i]").forEach(tr=>{const i=+tr.dataset.i,l=L[i];
-    tr.querySelectorAll("input").forEach(inp=>inp.oninput=()=>{l[inp.dataset.k]=inp.value;tocou(e);salvar();atualizarBenk(e);});
-    const lf=tr.querySelector('input[data-k="lf"]');lf.enterKeyHint="next";
-    lf.onkeydown=ev=>{if(ev.key==="Enter"){ev.preventDefault();if(i===L.length-1)addLeit(e);else{const nx=document.querySelector(`#leit tr[data-i="${i+1}"] input[data-k="lf"]`);nx&&nx.focus();}}};
-    tr.querySelector("[data-rm]").onclick=()=>{L.splice(i,1);tocou(e,false);salvar();desenharLeit(e);};});
+  const P=pontosDe(e);
+  if(!P.length) P.push(novaLeit(e,P));   // já abre com uma estaca pronta para digitar
+  $("#leit").innerHTML=P.map((p,i)=>`<tr data-i="${i}">
+      <td><input data-k="estaca" value="${esc(p.estaca)}" aria-label="Estaca"></td>
+      ${PONTOS.map(([k])=>`<td><input data-k="${k}" class="num" inputmode="decimal" value="${esc(p[k])}" aria-label="${{leExt:"Lado esquerdo externo",leInt:"Lado esquerdo interno",ldInt:"Lado direito interno",ldExt:"Lado direito externo"}[k]}"><span class="dd" data-dd="${i}-${k}"></span></td>`).join("")}
+      <td><button class="btn small" type="button" data-rm="${i}" aria-label="Remover estaca">×</button></td></tr>`).join("");
+  $("#leit").querySelectorAll("tr[data-i]").forEach(tr=>{const i=+tr.dataset.i,p=P[i];
+    const ins=[...tr.querySelectorAll("input")];
+    ins.forEach((inp,j)=>{inp.oninput=()=>{p[inp.dataset.k]=inp.value;pontosParaLeituras(e);tocou(e);salvar();atualizarBenk(e);};
+      if(j===0)return;inp.enterKeyHint="next";
+      inp.onkeydown=ev=>{if(ev.key==="Enter"||ev.keyCode===13){ev.preventDefault();
+        if(j<ins.length-1)ins[j+1].focus();else if(i===P.length-1)addLeit(e);else{const nx=document.querySelector(`#leit tr[data-i="${i+1}"] input[data-k="leExt"]`);nx&&nx.focus();}}};});
+    tr.querySelector("[data-rm]").onclick=()=>{P.splice(i,1);pontosParaLeituras(e);tocou(e,false);salvar();desenharLeit(e);};});
   atualizarBenk(e);travarTela();
 }
 function atualizarBenk(e){
@@ -1164,10 +1180,9 @@ function atualizarBenk(e){
   $("#c_adm").placeholder=ok(auto)?String(auto):"–";
   $("#admNota").textContent=ok(num(e.admManual))?`Usando o valor digitado (${fmt(adm,0)}). A tabela do projeto daria ${ok(auto)?fmt(auto,0):"–"}. Apague o campo para voltar ao valor da tabela.`
     :ok(auto)?`Valor da tabela do projeto (Quadro 50) para ${e.camada} com N = ${nomeN(N)}.`:"Escolha a rua e a camada para buscar a deflexão admissível, ou digite o valor.";
-  const L=e.leituras[ladoAtual];
-  L.forEach((l,i)=>{const td=document.querySelector(`[data-d="${i}"]`);if(!td)return;const d=calcLeit(e,l);
-    td.textContent=ok(d)?fmt(d,0):"–";td.style.color=ok(d)&&ok(adm)?(d>adm?"var(--bad)":"var(--ok)"):"";});
-  ["LE","EIXO","LD"].forEach(s=>{const n=e.leituras[s].filter(l=>ok(num(l.lf))).length;$("#n_"+s).textContent=n?`(${n})`:"";});
+  const cor=d=>ok(d)&&ok(adm)?(d>adm?"var(--bad)":"var(--ok)"):"";
+  pontosDe(e).forEach((p,i)=>PONTOS.forEach(([k])=>{const sp=document.querySelector(`[data-dd="${i}-${k}"]`);if(!sp)return;
+    const d=calcLeit(e,{li:p[k],lf:"0"});sp.textContent=ok(d)?"D "+fmt(d,0):"";sp.style.color=cor(d);}));
   const r=resumoBenk(e);
   $("#resBenk").innerHTML=r.n?`
     <div class="calc">
@@ -1590,7 +1605,7 @@ function telaCad(){
       ${campoNum("p_areiaCone","Peso da areia no cone",fmtIn(c.cfg.areiaCone),"g")}
       ${campoNum("p_densAreia","Densidade da areia",fmtIn(c.cfg.densAreia),"kg/m³")}
       ${campoNum("p_kViga","K da viga",fmtIn(c.cfg.kViga),"")}
-      ${campoNum("p_li","Leitura inicial padrão",fmtIn(c.cfg.li),"")}
+      ${campoNum("p_lf","Leitura final padrão",fmtIn(c.cfg.lf??"0"),"")}
       ${campoNum("p_areaBandeja","Área da bandeja",fmtIn(c.cfg.areaBandeja),"m²")}
       ${campoNum("p_tolTaxa","Tolerância da taxa",fmtIn(c.cfg.tolTaxa),"± L/m²")}
       ${campoNum("p_projEAI","Taxa de projeto EAI",fmtIn(c.cfg.projEAI),"L/m²")}
@@ -1626,7 +1641,7 @@ function telaCad(){
   document.querySelectorAll("[data-rmtr]").forEach(b=>b.onclick=()=>{c.tracos.splice(+b.dataset.rmtr,1);salvar();render();});
   $("#addTr").onclick=()=>{c.tracos.push(Object.assign({nome:"",concreteira:"",fck:"",cimento:"",slump:"",tolSlump:""},Object.fromEntries(DOSAGEM.map(([k])=>[k,""]))));salvar();render();};
   $("#addMat").onclick=()=>{c.materiais.push({nome:"",procedencia:"",otima:"",densLab:"",densReal:""});salvar();render();};
-  [["p_areiaCone","areiaCone"],["p_densAreia","densAreia"],["p_kViga","kViga"],["p_li","li"],["p_areaBandeja","areaBandeja"],["p_tolTaxa","tolTaxa"],["p_projEAI","projEAI"],["p_projRR","projRR"],["p_projB","projB"],["p_projC","projC"],["p_tolBetume","tolBetume"],["p_usinaCBUQ","usinaCBUQ"],["p_cimProj","cimProj"],["p_cimMin","cimMin"],["p_cimMax","cimMax"]].forEach(([id,k])=>$("#"+id).oninput=ev=>{c.cfg[k]=ev.target.value;salvar();});
+  [["p_areiaCone","areiaCone"],["p_densAreia","densAreia"],["p_kViga","kViga"],["p_lf","lf"],["p_areaBandeja","areaBandeja"],["p_tolTaxa","tolTaxa"],["p_projEAI","projEAI"],["p_projRR","projRR"],["p_projB","projB"],["p_projC","projC"],["p_tolBetume","tolBetume"],["p_usinaCBUQ","usinaCBUQ"],["p_cimProj","cimProj"],["p_cimMin","cimMin"],["p_cimMax","cimMax"]].forEach(([id,k])=>$("#"+id).oninput=ev=>{c.cfg[k]=ev.target.value;salvar();});
   $("#p_emp").oninput=ev=>{c.empreiteiras=ev.target.value.split(",").map(s=>s.trim()).filter(Boolean);salvar();};
   if($("#restaurar"))$("#restaurar").onclick=()=>{confirmando="cad";render();};
   if($("#resNao"))$("#resNao").onclick=()=>{confirmando=null;render();};
@@ -1677,7 +1692,7 @@ function pacote(lista){
           calc:{ligante:ok(c.lig)?+c.lig.toFixed(2):null,teor:ok(c.teor)?+c.teor.toFixed(2):null,teorOk:c.teorOk,granOk:c.granOk}});
       } else {
         const r=resumoBenk(e);
-        const lado=s=>e.leituras[s].filter(l=>ok(num(l.lf))).map(l=>({estaca:l.estaca,li:n2(l.li),l25:n2(l.l25),lf:n2(l.lf),deflexao:ok(calcLeit(e,l))?calcLeit(e,l):null}));
+        const lado=s=>e.leituras[s].filter(l=>ok(num(l.li))&&ok(num(l.lf))).map(l=>({estaca:l.estaca,li:n2(l.li),l25:n2(l.l25),lf:n2(l.lf),deflexao:ok(calcLeit(e,l))?calcLeit(e,l):null}));
         Object.assign(base,{k:n2(e.k),admissivel:ok(r.adm)?r.adm:null,admManual:ok(num(e.admManual)),
           leituras:{LE:lado("LE"),EIXO:lado("EIXO"),LD:lado("LD")},
           resumo:{pontos:r.n,media:ok(r.media)?+r.media.toFixed(2):null,desvio:ok(r.dp)?+r.dp.toFixed(2):null,dc:ok(r.dc)?+r.dc.toFixed(2):null,acimaAdm:r.acima}});
@@ -1740,7 +1755,7 @@ function aplicarParametros(P){
     if(l==="EAI"&&ok(v))cfg.projEAI=v; if(l==="RR-1C"&&ok(v))cfg.projRR=v; if(l==="EAI"&&ok(t))cfg.tolTaxa=t;});
   lin("CBUQ").filter(r=>/^s/i.test(tx(r["Usar no app"]))).forEach(r=>{const f=tx(r.Faixa).toUpperCase(),v=n(r["Teor CAP projeto (%)"]),t=n(r["Tolerância teor (±)"]);
     if(f==="B"&&ok(v))cfg.projB=v; if(f==="C"&&ok(v))cfg.projC=v; if(ok(t))cfg.tolBetume=t;});
-  const CONST={"massa de areia no cone":"areiaCone","densidade da areia":"densAreia","constante da viga (k)":"kViga","leitura inicial da viga":"li","area da bandeja":"areaBandeja","usina do cbuq":"usinaCBUQ"};
+  const CONST={"massa de areia no cone":"areiaCone","densidade da areia":"densAreia","constante da viga (k)":"kViga","leitura inicial da viga":"li","leitura final da viga":"lf","area da bandeja":"areaBandeja","usina do cbuq":"usinaCBUQ"};
   lin("CONSTANTES").forEach(r=>{const k=CONST[chave(r.Item)];if(!k)return;const v=r.Valor;if(v===""||v==null)return;cfg[k]=k==="usinaCBUQ"?tx(v):n(v);});
   const fx={B:{},C:{}};let temFx=false;
   lin("FAIXAS CBUQ").forEach(r=>{const mm=n(r["Abertura (mm)"]);const p=PENEIRAS.find(x=>Math.abs(num(x[2])-mm)<0.011);if(!p)return;
