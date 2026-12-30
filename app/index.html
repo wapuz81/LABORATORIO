@@ -85,7 +85,7 @@ table.romp input{width:100%;text-align:center;font-size:18px}
 .res .rc{background:var(--calc);border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:2px;font-variant-numeric:tabular-nums;min-width:0}
 .res .rc span{font-size:12px;font-weight:600;color:var(--accent);text-transform:uppercase;letter-spacing:.03em}
 .res .rc b{font-size:22px;color:var(--fg)}
-.res .rc small{font-size:12px;color:var(--muted)}
+.res .rc small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .res .rc.ok{background:var(--ok-soft);border-color:color-mix(in srgb,var(--ok) 40%,var(--line))}.res .rc.ok span{color:var(--ok)}
 .res .rc.bad{background:var(--bad-soft);border-color:color-mix(in srgb,var(--bad) 40%,var(--line))}.res .rc.bad span{color:var(--bad)}
 .res .par{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-weight:700}
@@ -219,7 +219,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "64 (30/12)";
+const VERSAO_APP = "65 (30/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -1012,16 +1012,16 @@ function resultadosFuro(c){
   const sn=v=>ok(v)?(v>=0?"+":"−")+fmt(Math.abs(v),1):"–";
   const frig=pos(c.ps);
   return {
-    umid:card("Peso solo úmido (g)",frig?fmt(c.pu,1):"–","(solo úmido + frigideira) − tara")
-      +card("Peso solo seco (g)",frig?fmt(c.ps,1):"–","(solo seco + frigideira) − tara")
-      +card("Peso da água (g)",frig?fmt(c.agua,1):"–","solo úmido − solo seco")
-      +card("Umidade (%)",fmt(c.h,1),frig?"água ÷ solo seco × 100":"umidade de campo digitada"),
-    areia:card("Areia no furo (g)",pos(c.areiaCav)?fmt(c.areiaCav,1):"–","(antes − depois) − areia no cone")
-      +card("Volume do furo (cm³)",pos(c.volCm3)?fmt(c.volCm3,2):"–","areia no furo ÷ densidade da areia"),
-    dens:card("Dens. úmida corrigida (kg/m³)",pos(c.dUmida)?fmt(c.dUmida,0):"–","(solo úmido − retido) ÷ volume")
-      +card("Dens. seca (kg/m³)",pos(c.dSeca)?fmt(c.dSeca,0):"–","dens. úmida ÷ (1 + umidade/100)"),
-    comp:card("Grau de compactação (%)",fmt(c.gc,1),`dens. seca ÷ dens. máx. × 100 · mín. ${fmt(TOL.gcMin,0)}%`,c.gcOk==null?"":c.gcOk?"ok":"bad")
-      +card("Desvio de umidade (%)",sn(c.dh),`umidade − ótima · ${sn(TOL.hMin)} a ${sn(TOL.hMax)}`,c.hOk==null?"":c.hOk?"ok":"bad"),
+    umid:card("Peso solo úmido (g)",frig?fmt(c.pu,1):"–","(S. úmido + Frig.) − Tara")
+      +card("Peso solo seco (g)",frig?fmt(c.ps,1):"–","(S. seco + Frig.) − Tara")
+      +card("Peso da água (g)",frig?fmt(c.agua,1):"–","S. úmido − S. seco")
+      +card("Umidade (%)",fmt(c.h,1),frig?"Água ÷ S. seco × 100":"Umidade digitada"),
+    areia:card("Areia no furo (g)",pos(c.areiaCav)?fmt(c.areiaCav,1):"–","(Antes − Depois) − Cone")
+      +card("Volume do furo (cm³)",pos(c.volCm3)?fmt(c.volCm3,2):"–","Areia ÷ Dens. areia"),
+    dens:card("Dens. úmida corrigida (kg/m³)",pos(c.dUmida)?fmt(c.dUmida,0):"–","(S. úmido − Ret.) ÷ Vol.")
+      +card("Dens. seca (kg/m³)",pos(c.dSeca)?fmt(c.dSeca,0):"–","D. úmida ÷ (1 + h/100)"),
+    comp:card("Grau de compactação (%)",fmt(c.gc,1),`D. seca ÷ D.máx (≥${fmt(TOL.gcMin,0)})`,c.gcOk==null?"":c.gcOk?"ok":"bad")
+      +card("Desvio de umidade (%)",sn(c.dh),`h − Ótima · ${sn(TOL.hMin)} a ${sn(TOL.hMax)}`,c.hOk==null?"":c.hOk?"ok":"bad"),
     par:parecerFuro(c).replace('<div style="grid-column:1/-1">Parecer<b>','<div class="par">Parecer: <b>')};
 }
 // Resultado final do ensaio: GC e umidade de cada furo, parecer e motivo quando reprova
