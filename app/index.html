@@ -911,7 +911,7 @@ function telaDens(id){
     <section class="card">${cabecalhoComum(e)}</section>
     <h2>Constantes do ensaio</h2>
     <section class="card trava" id="constSec">
-      <label class="chk"><input type="checkbox" id="k_const"><span>Alterar constantes <span class="u">(travadas)</span></span></label>
+      <label class="chk"><input type="checkbox" id="k_const"><span><b id="constMat"></b> <span class="u">(marque p/ alterar)</span></span></label>
       <div class="grid g3">
         ${campoNum("c_otima","Umidade ótima",e.otima,"%")}
         ${campoNum("c_densLab","Densidade máx. lab.",e.densLab,"kg/m³")}
@@ -928,9 +928,10 @@ function telaDens(id){
     <section class="card" id="resFinal"></section>
     ${rodapeEnsaio(e)}
     <button class="btn primary" type="button" id="btnConcluir">Concluir ensaio</button>`;
-  ligarComuns(e,()=>{$("#titulo").textContent=`Densidade in situ · R${e.registro||"?"}`;desenharFuros(e);});
+  ligarComuns(e,()=>{$("#titulo").textContent=`Densidade in situ · R${e.registro||"?"}`;desenharFuros(e);if($("#constMat"))$("#constMat").textContent=[e.material,e.procedencia].filter(Boolean).join(" · ")||"Escolha o material";});
   const KCONST=["otima","densLab","densReal","areiaCone","densAreia"];
   const travar=t=>{KCONST.forEach(k=>{$("#c_"+k).readOnly=t;});$("#constSec").classList.toggle("aberta",!t);$("#k_const").checked=!t;};
+  const nomeMat=()=>{$("#constMat").textContent=[e.material,e.procedencia].filter(Boolean).join(" · ")||"Escolha o material";};nomeMat();
   travar(KCONST.every(k=>String(e[k]??"").trim()!==""));
   $("#k_const").onchange=ev=>{travar(!ev.target.checked);if(ev.target.checked)$("#c_otima").focus();};
   KCONST.forEach(k=>{$("#c_"+k).oninput=ev=>{e[k]=ev.target.value;tocou(e);
