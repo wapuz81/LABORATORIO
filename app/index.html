@@ -93,7 +93,9 @@ table.romp input{width:100%;text-align:center;font-size:18px}
 .rf-h{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .rf-v{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--muted)}.rf-v b{color:var(--fg)}.rf-v b.tbad{color:var(--bad)}
 .rf-m{font-size:14px;color:var(--bad);font-weight:600}
-.trava input.num[readonly]{background:rgba(128,128,128,.16);color:var(--muted);border-style:dashed}.trava.aberta input.num{background:rgba(255,193,7,.16)}
+.trava input.num[readonly]{background:rgba(128,128,128,.16);color:var(--muted);border-style:dashed}.trava.aberta input.num{background:rgba(33,150,243,.08);border-color:#5B9BD5}
+hr.sep{border:0;border-top:1px solid var(--line);margin:14px 0 6px}
+input.obrig,select.obrig{background:#FFF3B0 !important;border-color:#E0B400 !important}
 .chk .u{color:var(--muted);font-size:13px;white-space:nowrap}
 .chk{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--fg);min-height:44px}.chk input{width:22px;height:22px;flex:none}
 .fotos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.fotos figure{margin:0;display:flex;flex-direction:column;gap:4px}.fotos img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:var(--sunk)}.fotos figcaption{font-size:12px;color:var(--muted)}
@@ -220,7 +222,7 @@ const PADRAO = {
 // critérios usados nos cálculos (substituídos pela aba TOLERANCIAS da planilha PARAMETROS DE PROJETO)
 const TOL = {gcMin:100, hMin:-2, hMax:1};
 const CHAVE = "lab-campo-v1";
-const VERSAO_APP = "67 (30/12)";
+const VERSAO_APP = "68 (30/12)";
 /* ================= Armazenamento ================= */
 let DB;
 function carregar(){
@@ -289,6 +291,35 @@ function unidadesNaCaixa(raiz){
   });
 }
 new MutationObserver(()=>unidadesNaCaixa(document.getElementById("app"))).observe(document.getElementById("app"),{childList:true,subtree:true});
+// Campo obrigatório vazio fica amarelo (os mesmos que o "Concluir" exige)
+function camposObrig(e){
+  const ids=["c_registro","c_data"];
+  if(e.tipo==="concreto")ids.push("c_local","c_estrutura","c_elemTipo","c_slump","c_cps");
+  else{ids.push("c_rua");if(e.tipo!=="betume")ids.push("c_camada");
+    if(e.tipo==="densidade"||e.tipo==="benkelman")ids.push("c_material","c_procedencia");
+    if(e.tipo==="densidade")ids.push("c_otima","c_densLab","c_areiaCone","c_densAreia");
+    if(e.tipo==="cimento"&&e.servico==="BGTC")ids.push("c_estacaCP");}
+  return ids;
+}
+function marcarObrig(){
+  const app=document.getElementById("app");if(!app)return;
+  const e=(typeof tela!=="undefined"&&tela.arg)?DB.ensaios.find(x=>x.id===tela.arg):null;
+  app.querySelectorAll(".obrig").forEach(x=>x.classList.remove("obrig"));
+  if(!e||e.concluido)return;
+  const vazio=el=>el&&!el.disabled&&String(el.value||"").trim()==="";
+  const req=camposObrig(e).map(id=>document.getElementById(id)).filter(Boolean);
+  if(e.tipo==="densidade"){
+    const dr=document.getElementById("c_densReal");if(dr&&(e.furos||[]).some(f=>String(f.retido||"").trim()!==""))req.push(dr);
+    app.querySelectorAll(".furo").forEach(card=>{
+      const q=k=>card.querySelector(`[data-k="${k}"]`);
+      ["estaca","antes","depois","material"].forEach(k=>req.push(q(k)));
+      const um=q("umidade"),frig=["p1","p2","tara"].map(q).filter(Boolean);
+      if(um&&vazio(um)){req.push(um);frig.forEach(x=>req.push(x));}
+    });}
+  req.forEach(el=>{if(vazio(el))el.classList.add("obrig");});
+}
+document.addEventListener("input",()=>setTimeout(marcarObrig,0));document.addEventListener("change",()=>setTimeout(marcarObrig,0));
+new MutationObserver(()=>{clearTimeout(marcarObrig.t);marcarObrig.t=setTimeout(marcarObrig,30);}).observe(document.getElementById("app"),{childList:true,subtree:true});
 
 const num=v=>{ if(v===""||v==null) return NaN; const n=parseFloat(String(v).replace(/\s/g,"").replace(",",".")); return isFinite(n)?n:NaN; };
 const ok=n=>Number.isFinite(n);
@@ -910,15 +941,21 @@ function telaDens(id){
     <h2>Identificação</h2>
     <section class="card">${cabecalhoComum(e)}</section>
     <h2>Constantes do ensaio</h2>
-    <section class="card trava" id="constSec">
+    <section class="card">
+      <div class="trava" id="constSec">
       <label class="chk"><input type="checkbox" id="k_const"><span><b id="constMat"></b> <span class="u">(marque p/ alterar)</span></span></label>
       <div class="grid g3">
         ${campoNum("c_otima","Umidade ótima",e.otima,"%")}
         ${campoNum("c_densLab","Densidade máx. lab.",e.densLab,"kg/m³")}
         ${campoNum("c_densReal","Densidade real",e.densReal,"kg/m³")}
+      </div></div>
+      <hr class="sep">
+      <div class="trava" id="constFr">
+      <label class="chk"><input type="checkbox" id="k_constFr"><span><b>Frasco de areia (calibração)</b> <span class="u">(marque p/ alterar)</span></span></label>
+      <div class="grid g3">
         ${campoNum("c_areiaCone","Peso da areia no cone",e.areiaCone,"g")}
         ${campoNum("c_densAreia","Densidade da areia",e.densAreia,"kg/m³")}
-      </div>
+      </div></div>
       <p class="note">Critérios: GC ≥ 100% e umidade entre −2% e +1% da ótima.</p>
     </section>
     <h2>Furos</h2>
@@ -930,9 +967,13 @@ function telaDens(id){
     <button class="btn primary" type="button" id="btnConcluir">Concluir ensaio</button>`;
   ligarComuns(e,()=>{$("#titulo").textContent=`Densidade in situ · R${e.registro||"?"}`;desenharFuros(e);if($("#constMat"))$("#constMat").textContent=[e.material,e.procedencia].filter(Boolean).join(" · ")||"Escolha o material";});
   const KCONST=["otima","densLab","densReal","areiaCone","densAreia"];
-  const travar=t=>{KCONST.forEach(k=>{$("#c_"+k).readOnly=t;});$("#constSec").classList.toggle("aberta",!t);$("#k_const").checked=!t;};
+  const KMAT=["otima","densLab","densReal"],KFR=["areiaCone","densAreia"];
+  const trava=(ks,sec,chk)=>t=>{ks.forEach(k=>{$("#c_"+k).readOnly=t;});$(sec).classList.toggle("aberta",!t);$(chk).checked=!t;};
+  const travar=trava(KMAT,"#constSec","#k_const"),travarFr=trava(KFR,"#constFr","#k_constFr");
+  const cheio=ks=>ks.every(k=>String(e[k]??"").trim()!=="");
+  travarFr(cheio(KFR));$("#k_constFr").onchange=ev=>{travarFr(!ev.target.checked);if(ev.target.checked)$("#c_areiaCone").focus();};
   const nomeMat=()=>{$("#constMat").textContent=[e.material,e.procedencia].filter(Boolean).join(" · ")||"Escolha o material";};nomeMat();
-  travar(KCONST.every(k=>String(e[k]??"").trim()!==""));
+  travar(cheio(KMAT.filter(k=>k!=="densReal")));
   $("#k_const").onchange=ev=>{travar(!ev.target.checked);if(ev.target.checked)$("#c_otima").focus();};
   KCONST.forEach(k=>{$("#c_"+k).oninput=ev=>{e[k]=ev.target.value;tocou(e);
     if(k==="densLab"||k==="densReal"||k==="otima"){const m=material(e.material,e.procedencia);if(m){m[k]=ev.target.value;}}
@@ -1020,16 +1061,16 @@ function resultadosFuro(c){
   const sn=v=>ok(v)?(v>=0?"+":"−")+fmt(Math.abs(v),1):"–";
   const frig=pos(c.ps);
   return {
-    umid:card("Peso solo úmido (g)",frig?fmt(c.pu,1):"–","(S. úmido + Frig.) − Tara")
-      +card("Peso solo seco (g)",frig?fmt(c.ps,1):"–","(S. seco + Frig.) − Tara")
-      +card("Peso da água (g)",frig?fmt(c.agua,1):"–","S. úmido − S. seco")
-      +card("Umidade (%)",fmt(c.h,1),frig?"Água ÷ S. seco × 100":"Umidade digitada"),
-    areia:card("Areia no furo (g)",pos(c.areiaCav)?fmt(c.areiaCav,1):"–","(Antes − Depois) − Cone")
+    umid:card("Peso solo úmido (g)",frig?fmt(c.pu,1):"–","(Úmido+Frig.) − Tara")
+      +card("Peso solo seco (g)",frig?fmt(c.ps,1):"–","(Seco+Frig.) − Tara")
+      +card("Peso da água (g)",frig?fmt(c.agua,1):"–","Úmido − Seco")
+      +card("Umidade (%)",fmt(c.h,1),frig?"Água ÷ Seco × 100":"Umidade digitada"),
+    areia:card("Areia no furo (g)",pos(c.areiaCav)?fmt(c.areiaCav,1):"–","Antes−Depois−Cone")
       +card("Volume do furo (cm³)",pos(c.volCm3)?fmt(c.volCm3,2):"–","Areia ÷ Dens. areia"),
-    dens:card("Dens. úmida corrigida (kg/m³)",pos(c.dUmida)?fmt(c.dUmida,0):"–","(S. úmido − Ret.) ÷ Vol.")
-      +card("Dens. seca (kg/m³)",pos(c.dSeca)?fmt(c.dSeca,0):"–","D. úmida ÷ (1 + h/100)"),
-    comp:card("Grau de compactação (%)",fmt(c.gc,1),`D. seca ÷ D.máx (≥${fmt(TOL.gcMin,0)})`,c.gcOk==null?"":c.gcOk?"ok":"bad")
-      +card("Desvio de umidade (%)",sn(c.dh),`h − Ótima · ${sn(TOL.hMin)} a ${sn(TOL.hMax)}`,c.hOk==null?"":c.hOk?"ok":"bad"),
+    dens:card("Dens. úmida corrigida (kg/m³)",pos(c.dUmida)?fmt(c.dUmida,0):"–","(Úmido − Ret.) ÷ Vol.")
+      +card("Dens. seca (kg/m³)",pos(c.dSeca)?fmt(c.dSeca,0):"–","D.úm. ÷ (1 + h/100)"),
+    comp:card("Grau de compactação (%)",fmt(c.gc,1),`D.seca ÷ D.máx ≥${fmt(TOL.gcMin,0)}`,c.gcOk==null?"":c.gcOk?"ok":"bad")
+      +card("Desvio de umidade (%)",sn(c.dh),`h − Ót. (${sn(TOL.hMin)} a ${sn(TOL.hMax)})`,c.hOk==null?"":c.hOk?"ok":"bad"),
     par:parecerFuro(c).replace('<div style="grid-column:1/-1">Parecer<b>','<div class="par">Parecer: <b>')};
 }
 // Resultado final do ensaio: GC e umidade de cada furo, parecer e motivo quando reprova
