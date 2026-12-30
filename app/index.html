@@ -94,6 +94,7 @@ table.romp input{width:100%;text-align:center;font-size:18px}
 .rf-v{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--muted)}.rf-v b{color:var(--fg)}.rf-v b.tbad{color:var(--bad)}
 .rf-m{font-size:14px;color:var(--bad);font-weight:600}
 .trava input.num[readonly]{background:rgba(128,128,128,.16);color:var(--muted);border-style:dashed}.trava.aberta input.num{background:rgba(33,150,243,.08);border-color:#5B9BD5}
+hr.sep{border:0;border-top:1px solid var(--line);margin:14px 0 6px}
 input.obrig,select.obrig{background:#FFF3B0 !important;border-color:#E0B400 !important}
 .chk .u{color:var(--muted);font-size:13px;white-space:nowrap}
 .chk{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--fg);min-height:44px}.chk input{width:22px;height:22px;flex:none}
@@ -940,15 +941,21 @@ function telaDens(id){
     <h2>Identificação</h2>
     <section class="card">${cabecalhoComum(e)}</section>
     <h2>Constantes do ensaio</h2>
-    <section class="card trava" id="constSec">
+    <section class="card">
+      <div class="trava" id="constSec">
       <label class="chk"><input type="checkbox" id="k_const"><span><b id="constMat"></b> <span class="u">(marque p/ alterar)</span></span></label>
       <div class="grid g3">
         ${campoNum("c_otima","Umidade ótima",e.otima,"%")}
         ${campoNum("c_densLab","Densidade máx. lab.",e.densLab,"kg/m³")}
         ${campoNum("c_densReal","Densidade real",e.densReal,"kg/m³")}
+      </div></div>
+      <hr class="sep">
+      <div class="trava" id="constFr">
+      <label class="chk"><input type="checkbox" id="k_constFr"><span><b>Frasco de areia (calibração)</b> <span class="u">(marque p/ alterar)</span></span></label>
+      <div class="grid g3">
         ${campoNum("c_areiaCone","Peso da areia no cone",e.areiaCone,"g")}
         ${campoNum("c_densAreia","Densidade da areia",e.densAreia,"kg/m³")}
-      </div>
+      </div></div>
       <p class="note">Critérios: GC ≥ 100% e umidade entre −2% e +1% da ótima.</p>
     </section>
     <h2>Furos</h2>
@@ -960,9 +967,13 @@ function telaDens(id){
     <button class="btn primary" type="button" id="btnConcluir">Concluir ensaio</button>`;
   ligarComuns(e,()=>{$("#titulo").textContent=`Densidade in situ · R${e.registro||"?"}`;desenharFuros(e);if($("#constMat"))$("#constMat").textContent=[e.material,e.procedencia].filter(Boolean).join(" · ")||"Escolha o material";});
   const KCONST=["otima","densLab","densReal","areiaCone","densAreia"];
-  const travar=t=>{KCONST.forEach(k=>{$("#c_"+k).readOnly=t;});$("#constSec").classList.toggle("aberta",!t);$("#k_const").checked=!t;};
+  const KMAT=["otima","densLab","densReal"],KFR=["areiaCone","densAreia"];
+  const trava=(ks,sec,chk)=>t=>{ks.forEach(k=>{$("#c_"+k).readOnly=t;});$(sec).classList.toggle("aberta",!t);$(chk).checked=!t;};
+  const travar=trava(KMAT,"#constSec","#k_const"),travarFr=trava(KFR,"#constFr","#k_constFr");
+  const cheio=ks=>ks.every(k=>String(e[k]??"").trim()!=="");
+  travarFr(cheio(KFR));$("#k_constFr").onchange=ev=>{travarFr(!ev.target.checked);if(ev.target.checked)$("#c_areiaCone").focus();};
   const nomeMat=()=>{$("#constMat").textContent=[e.material,e.procedencia].filter(Boolean).join(" · ")||"Escolha o material";};nomeMat();
-  travar(KCONST.every(k=>String(e[k]??"").trim()!==""));
+  travar(cheio(KMAT.filter(k=>k!=="densReal")));
   $("#k_const").onchange=ev=>{travar(!ev.target.checked);if(ev.target.checked)$("#c_otima").focus();};
   KCONST.forEach(k=>{$("#c_"+k).oninput=ev=>{e[k]=ev.target.value;tocou(e);
     if(k==="densLab"||k==="densReal"||k==="otima"){const m=material(e.material,e.procedencia);if(m){m[k]=ev.target.value;}}
